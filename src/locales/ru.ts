@@ -705,6 +705,8 @@ export const messages: UiMessages = {
     },
     source: "HTML",
     sourceField: "HTML-код документа",
+    sourceMarkdown: "Markdown",
+    sourceMarkdownField: "Markdown-код документа",
     invisibleCharacters: "Невидимые символы",
     language: "Язык",
     languagePrimary: ({ language }) => `${language} (основной)`,

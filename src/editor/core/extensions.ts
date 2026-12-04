@@ -34,6 +34,8 @@ import type { Tool } from "./tools.js";
 export interface EditorExtensionOptions {
   /** Enabled Tools. A disabled Tool does not reach the Schema at all. */
   tools: ToolList;
+  /** Link policy for this Editor instance. */
+  allowRelativeLinks?: () => boolean;
   /** The placeholder is read on every show: a locale change does not recreate the engine. */
   placeholder: () => string;
   /** Character limit; `undefined` means no limit. Read on every transaction. */
@@ -330,7 +332,7 @@ export function createEditorExtensions(options: EditorExtensionOptions): Extensi
     // Comes after the Blocks and Marks: Markdown collects its rules from the extensions registered
     // by the time it starts.
     createMarkdown(),
-    MarkdownPaste,
+    MarkdownPaste.configure({ allowRelativeLinks: options.allowRelativeLinks }),
     MaxLength.configure({ limit: options.limit }),
     // `leafText` from `renderText`: the Atom text for the counter, copying and `textContent`.
     AtomText,

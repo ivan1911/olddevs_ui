@@ -31,9 +31,9 @@
  * dark tones do not hold 4.5:1 (keyword — 3.95, comment — 3.24). So the code Block as a
  * whole takes the background and the base color of the highlight theme, while inline
  * `code` stays on the kit's tokens. One deviation from GitHub Light: `built_in` and `symbol`
- * (`#953800` instead of `#e36209`, see `styles.css`). `section`, `addition` and `deletion`
- * are not carried over: they come from the Markdown and diff grammars, which the Editor
- * does not have (and the dark theme's `section` does not hold the contrast).
+ * (`#953800` instead of `#e36209`, see `styles.css`). Section headings use the title color
+ * for contrast. Diff additions use the tag green and deletions use the keyword red, both on
+ * the code Block background.
  *
  * WHY `[class*=hljs-built]` AND NOT `.hljs-built_in`. In an arbitrary Tailwind variant `_`
  * stands for a space, and `\_` ends up in the class name with a backslash, so it does not
@@ -53,7 +53,7 @@
 export const CODE_THEME_CLASS =
   // Each class is kept whole on one line: Tailwind reads the source as plain text
   // and would not find a class broken up by `+`.
-  "[&_:is(.hljs-doctag,.hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable[class*=language],.hljs-meta.hljs-keyword)]:text-(--rte-hl-keyword) " +
+  "[&_:is(.hljs-doctag,.hljs-keyword,.hljs-template-tag,.hljs-template-variable,.hljs-type,.hljs-variable[class*=language],.hljs-meta.hljs-keyword,.hljs-deletion)]:text-(--rte-hl-keyword) " +
   "[&_.hljs-title]:text-(--rte-hl-title) " +
   // Markdown: a heading takes the title color and bold, as in the GitHub theme; a link is underlined.
   "[&_.hljs-section]:text-(--rte-hl-title) [&_.hljs-section]:font-bold [&_.hljs-link]:underline " +
@@ -61,6 +61,6 @@ export const CODE_THEME_CLASS =
   "[&_:is(.hljs-regexp,.hljs-string,.hljs-meta.hljs-string)]:text-(--rte-hl-string) " +
   "[&_:is([class*=hljs-built],.hljs-symbol)]:text-(--rte-hl-variable) " +
   "[&_:is(.hljs-comment,.hljs-code,.hljs-formula)]:text-(--rte-hl-comment) " +
-  "[&_:is(.hljs-name,.hljs-quote,.hljs-selector-tag,.hljs-selector-pseudo)]:text-(--rte-hl-tag) " +
+  "[&_:is(.hljs-name,.hljs-quote,.hljs-selector-tag,.hljs-selector-pseudo,.hljs-addition)]:text-(--rte-hl-tag) " +
   "[&_.hljs-subst]:text-(--rte-code-block-foreground) [&_.hljs-bullet]:text-(--rte-hl-bullet) " +
   "[&_.hljs-emphasis]:italic [&_.hljs-strong]:font-bold ";

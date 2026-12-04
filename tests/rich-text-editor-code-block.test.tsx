@@ -13,7 +13,8 @@ import {
   type RichTextEditorHandle,
   type RichTextEditorProps,
 } from "../src/editor/index.js";
-import { RICH_TEXT_SCHEMA } from "../src/editor/core/schema.js";
+import { RICH_TEXT_SCHEMA } from "../src/editor/schema-entry.js";
+import { CODE_SAMPLES as SAMPLES } from "./editor-code-samples.js";
 import { loadLazyBuiltins } from "./editor-lazy-builtins.js";
 
 // Lazy `codeBlock` and `table` (OLDSUI-111): `full` is ready in `render` after the chunks load.
@@ -129,18 +130,6 @@ test("a block given an alias by an engine command is stored by its name", () => 
 
   expect(editor.getHTML()).toBe('<pre><code class="language-typescript"></code></pre>');
 });
-
-/** One sample per language: each has a keyword or a tag — something that is sure to get a token. */
-const SAMPLES = {
-  python: "def greet(name):\n    return f'hi {name}'",
-  typescript: "const total: number = 1;",
-  javascript: "function sum(a, b) { return a + b; }",
-  go: 'func main() { fmt.Println("hi") }',
-  html: '<a href="/x">link</a>',
-  json: '{ "name": "ui", "version": 3, "private": true }',
-  yaml: "name: ui\nversion: 3",
-  markdown: "# Title\n\n- item",
-} as const;
 
 /* A sample for every language in the list: a new language without a sample breaks this test
    instead of passing unchecked. */
@@ -390,6 +379,12 @@ test("the schema names exactly the languages a code block may carry", () => {
     "json",
     "yaml",
     "markdown",
+    "bash",
+    "sql",
+    "dockerfile",
+    "toml",
+    "diff",
+    "css",
   ]);
 });
 

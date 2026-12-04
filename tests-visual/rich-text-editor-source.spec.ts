@@ -50,3 +50,20 @@ test("the HTML field is at least as tall as the document, grows with its text an
   await expect(document_).toBeFocused();
   await expect(document_).toContainText("Line 19");
 });
+
+test("the Markdown field restores focus to the visual editor after applying a draft", async ({
+  page,
+}) => {
+  await page.goto(STORY("markdown-source-mode"));
+  const field = page.getByRole("textbox", { name: "Markdown source", exact: true });
+  const document_ = page.getByRole("textbox", { name: "Document", exact: true });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(/^## Release notes/);
+  await field.fill("## Published\n\n**Ready**");
+  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+
+  await expect(field).toBeHidden();
+  await expect(document_).toBeFocused();
+  await expect(document_.getByRole("heading", { level: 2, name: "Published" })).toBeVisible();
+  await expect(document_.locator("strong")).toHaveText("Ready");
+});

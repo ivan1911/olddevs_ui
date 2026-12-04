@@ -7,6 +7,7 @@ import { safeLatexSource } from "../features/mathematics/mathHtml.js";
 import { isShareValue } from "../features/table/tableShares.js";
 import { BLOCK_FORMULA_TYPE, INLINE_FORMULA_TYPE } from "../features/mathematics/mathNames.js";
 import { devWarn } from "../../lib/dev-warn.js";
+import { LINK_PROTOCOL_PATTERN, LINK_PROTOCOLS, safeUrl } from "../../lib/safe-url.js";
 import type { CustomAttribute, PrefixedName, ToolEntry } from "./customTool.js";
 import { customToolOf } from "./toolDefinition.js";
 import {
@@ -323,19 +324,8 @@ export const RICH_TEXT_SCHEMA = {
    * from the theme, as with `data-color`: HTML has neither `style` nor an ARIA role.
    */
   wrapperTones: EDITOR_WRAPPER_TONES,
-  /**
-   * Link address schemes. Absolute addresses only: `javascript:`, `data:` and other schemes are
-   * not accepted from `value`, from paste, or from the popover.
-   *
-   * WHY NO RELATIVE ADDRESSES (`/docs`, `#part`, `page.html`). A Document is data that travels
-   * away from the screen where it was written: to `RichTextView` on another route, into an
-   * email, into Markdown, into a neighboring product on another domain. A relative address there
-   * means something else or nothing. Anchors in the Document have nothing to point to, because
-   * headings have no `id`. Also, an address without a scheme in the popover is unambiguous:
-   * `example.com` is `https://example.com`, not a path from the current page. The rule can be
-   * loosened later without breaking saved content. Tightening it would no longer be possible.
-   */
-  protocols: ["http", "https", "mailto"],
+  /** Link address schemes. Relative addresses require an explicit opt-in. */
+  protocols: LINK_PROTOCOLS,
   /**
    * Image address schemes are stricter than link schemes: `mailto:` is never an image, and `data:`
    * and `blob:` are never written (spec, "Schema and security"). `data:` is base64 inside the
@@ -597,7 +587,11 @@ export function richTextSanitizeConfig(): RichTextSanitizeConfig {
  * variant has them, plus the attributes of custom Blocks and Marks (`data-mark`, `data-<name>`).
  * Their values are also checked only by the hooks.
  */
-function sanitizeConfig(withHooks: boolean, custom?: RichTextSchema): RichTextSanitizeConfig {
+function sanitizeConfig(
+  withHooks: boolean,
+  custom?: RichTextSchema,
+  allowRelativeLinks?: boolean
+): RichTextSanitizeConfig {
   const attributes = [
     ...new Set<string>([
       ...Object.values(RICH_TEXT_SCHEMA.attributes).flat(),
@@ -611,9 +605,17 @@ function sanitizeConfig(withHooks: boolean, custom?: RichTextSchema): RichTextSa
     ALLOWED_ATTR: attributes,
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
-    // With the hooks the footnote anchors `#fn-<key>` and `#fnref-<key>` also pass the address check;
-    // the hook then admits them only on the footnote markup. A bare config stays link-schemes only.
-    ALLOWED_URI_REGEXP: withHooks ? linkOrFootnotePattern() : linkProtocolPattern(),
+    // The full check uses the original attribute in the hook, before DOMPurify normalizes it.
+    // The bare configuration admits only links with an allowed scheme.
+    ALLOWED_URI_REGEXP: new RegExp(
+      LINK_PROTOCOL_PATTERN.source +
+        (allowRelativeLinks
+          ? "|^(?:[/?#]|[^:/?#]+(?=[/?#]|$))"
+          : withHooks
+            ? `|${FOOTNOTE_ANCHOR_PATTERN.source}`
+            : ""),
+      "i"
+    ),
     ADD_URI_SAFE_ATTR: attributes.filter((name) => !URI_ATTRIBUTES.includes(name)),
   };
 }
@@ -660,6 +662,16 @@ export interface RichTextPurifier {
     hook?: (node: Element, event: RichTextAttributeHookEvent) => void
   ): unknown;
   removeHook(entryPoint: "afterSanitizeAttributes", hook?: (node: Element) => void): unknown;
+}
+
+export interface RichTextLinkOptions {
+  /** Allows relative paths and fragments in addition to absolute links. Defaults to false. */
+  allowRelativeLinks?: boolean;
+}
+
+export interface RichTextSanitizeOptions extends RichTextLinkOptions {
+  /** The Editor's tools, including any custom Blocks and Marks to preserve. */
+  tools?: readonly ToolEntry[];
 }
 
 /**
@@ -724,7 +736,8 @@ export interface RichTextPurifier {
  * The Schema has no `hljs-*` highlight tokens, and the helper removes them: highlighting happens
  * after sanitization (`highlightCodeBlocks`, ADR-0051).
  *
- * CUSTOM TOOLS ARE THE THIRD ARGUMENT (ADR-0058, item 2.3): the same `tools` array the Editor gets.
+ * The third argument accepts an options object or the Editor's `tools` array (ADR-0058, item 2.3).
+ * Pass `{ tools, allowRelativeLinks: true }` to preserve relative links from an opted-in Editor.
  * A custom Block passes as `div[data-block="<name>"]` (inline: `span`). A custom Mark passes as
  * `span[data-mark="<name>"]`. Their `data-<name>` attributes pass only on their own element, and
  * only with a value of the kind set by the rules: a list, a pattern, or an address under the link
@@ -739,17 +752,19 @@ export interface RichTextPurifier {
 export function sanitizeRichText(
   html: string,
   purify: RichTextPurifier,
-  tools?: readonly ToolEntry[]
+  toolsOrOptions: readonly ToolEntry[] | RichTextSanitizeOptions = {}
 ): string {
   // The hooks are closures over this call's Schema. They are removed by reference, as before.
-  const schema = richTextSchema(tools);
+  const options: RichTextSanitizeOptions =
+    "length" in toolsOrOptions ? { tools: toolsOrOptions } : toolsOrOptions;
+  const schema = richTextSchema(options.tools);
   const onAttribute = (node: Element, event: RichTextAttributeHookEvent) =>
-    checkAttribute(node, event, schema);
+    checkAttribute(node, event, schema, options);
   const onStructure = (node: Element) => checkStructure(node, schema);
   purify.addHook("uponSanitizeAttribute", onAttribute);
   purify.addHook("afterSanitizeAttributes", onStructure);
   try {
-    return purify.sanitize(html, sanitizeConfig(true, schema));
+    return purify.sanitize(html, sanitizeConfig(true, schema, options.allowRelativeLinks));
   } finally {
     purify.removeHook("afterSanitizeAttributes", onStructure);
     purify.removeHook("uponSanitizeAttribute", onAttribute);
@@ -855,8 +870,6 @@ const ATTRIBUTE_RULES: Record<string, (node: Element, value: string) => boolean>
     node.nodeName === "CODE" &&
     value.startsWith("language-") &&
     has(RICH_TEXT_SCHEMA.codeLanguages, value.slice("language-".length)),
-  // The address scheme is already checked by the config's `ALLOWED_URI_REGEXP`. Here it is the tag.
-  href: (node) => node.nodeName === "A",
   rel: (node) => node.nodeName === "A",
   // Image address: only an absolute http and https. `ALLOWED_URI_REGEXP` does not help here, because
   // DOMPurify lets `data:` in `src` on `<img>` past it.
@@ -924,7 +937,8 @@ function customAttributeAllowed(
 function checkAttribute(
   node: Element,
   event: RichTextAttributeHookEvent,
-  schema: RichTextSchema
+  schema: RichTextSchema,
+  linkOptions: RichTextLinkOptions
 ): void {
   // The formula source is fixed BEFORE DOMPurify's `SAFE_FOR_XML` check, which runs right after the
   // hooks and would strip an attribute containing `]>` or `</style`: a space goes inside the pair
@@ -945,9 +959,21 @@ function checkAttribute(
     if (Object.hasOwn(legacy, event.attrValue)) event.attrValue = legacy[event.attrValue]!;
   }
   // Footnote markup: the narrow `id` and `#` rule, before the general rules (ADR-0076).
-  const footnote = footnoteAttributeAllowed(node, event.attrName, event.attrValue);
+  // DOMPurify trims the hook's value. Read the original to detect controls at its edges.
+  const href = event.attrName === "href" ? node.getAttribute("href") : null;
+  const footnote = footnoteAttributeAllowed(node, event.attrName, href ?? event.attrValue);
   if (footnote !== undefined) {
     if (!footnote) event.keepAttr = false;
+    return;
+  }
+  if (event.attrName === "href") {
+    if (
+      node.nodeName !== "A" ||
+      !isAllowedLinkHref(href ?? "", linkOptions) ||
+      (href !== event.attrValue && !isAllowedLinkHref(event.attrValue, linkOptions))
+    ) {
+      event.keepAttr = false;
+    }
     return;
   }
   // `EN-US` from Word is written as `en-US`, as the Editor writes it (`normalizeLanguageTag`).
@@ -1191,25 +1217,12 @@ function checkStructure(node: Element, schema: RichTextSchema): void {
 // eslint-disable-next-line no-control-regex -- control characters are the very thing being checked
 const URI_WHITESPACE = /[\u0000-\u0020\u00A0\u1680\u180E\u2000-\u2029\u205F\u3000]/g;
 
-/** The address starts with an allowed scheme from `RICH_TEXT_SCHEMA.protocols`. */
-function linkProtocolPattern(): RegExp {
-  return new RegExp(`^(?:${RICH_TEXT_SCHEMA.protocols.join("|")}):`, "i");
-}
-
-/** The link schemes, or a footnote anchor (`#fn-<key>`, `#fnref-<key>`): the cleanup config with hooks. */
-function linkOrFootnotePattern(): RegExp {
-  return new RegExp(`${linkProtocolPattern().source}|${FOOTNOTE_ANCHOR_PATTERN.source}`, "i");
-}
-
 /**
- * Whether an address is valid for a Document link: absolute, with a scheme from
- * `RICH_TEXT_SCHEMA.protocols`. The Editor (load, paste, popover) and the cleanup config both check
- * it, so the rule is the same on both sides.
- *
- * @internal Not part of the public entry points: the consumer only needs the config.
+ * Whether an address follows the Document link policy. By default it requires a scheme from
+ * `RICH_TEXT_SCHEMA.protocols`. `allowRelativeLinks` also admits relative paths and fragments.
  */
-export function isAllowedLinkHref(href: string): boolean {
-  return linkProtocolPattern().test(href.replace(URI_WHITESPACE, ""));
+export function isAllowedLinkHref(href: string, options?: RichTextLinkOptions): boolean {
+  return !!safeUrl(href, options?.allowRelativeLinks);
 }
 
 /**

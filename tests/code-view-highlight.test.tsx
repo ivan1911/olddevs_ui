@@ -4,6 +4,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { CodeView } from "../src/components/content/CodeView.js";
 import { highlightCodeNodes } from "../src/editor/highlight-entry.js";
+import { CODE_SAMPLES as SAMPLES } from "./editor-code-samples.js";
 
 afterEach(cleanup);
 
@@ -15,17 +16,6 @@ afterEach(cleanup);
  * What the reader sees is checked: the text of the code area is the same as `code`,
  * and it is marked up with `hljs-…` tokens, the same ones as in the Document's code block.
  */
-
-const SAMPLES = {
-  python: "def greet(name):\n    return f'hi {name}'",
-  typescript: "const total: number = 1;",
-  javascript: "function sum(a, b) { return a + b; }",
-  go: 'func main() { fmt.Println("hi") }',
-  html: '<a href="/x">link</a>',
-  json: '{ "name": "ui", "version": 3, "private": true }',
-  yaml: "name: ui\nversion: 3",
-  markdown: "# Title\n\n- item",
-} as const;
 
 function renderHighlighted(code: string, language: string) {
   const { container } = render(
@@ -45,6 +35,25 @@ test.each(Object.entries(SAMPLES))(
     expect(pre.querySelector('[class^="hljs-"]')).not.toBeNull();
   }
 );
+
+test.each([
+  ["tsx", 'const view: ReactNode = <div className="card">Hello</div>;'],
+  ["jsx", 'const view = <div className="card">Hello</div>;'],
+])("%s highlights JSX tags", (language, code) => {
+  const pre = renderHighlighted(code, language);
+
+  expect(pre.textContent).toBe(code);
+  expect(pre.querySelector(".hljs-tag .hljs-name")?.textContent).toBe("div");
+});
+
+test("the docker alias highlights Dockerfile instructions and embedded shell commands", () => {
+  const code = "FROM alpine\nRUN echo ready";
+  const pre = renderHighlighted(code, "docker");
+
+  expect(pre.textContent).toBe(code);
+  expect(pre.querySelector(".hljs-keyword")?.textContent).toBe("FROM");
+  expect(pre.querySelector('[class~="hljs-built_in"]')?.textContent).toBe("echo");
+});
 
 /*
   The token root carries the `data-code-highlight` marker: `CodeView` uses it to turn on

@@ -19,9 +19,10 @@ const SRC = join(ROOT, "src");
  * externals) nor the types would notice this.
  */
 
-test("the entry exports the schema as data, the sanitiser, the bare config and markRange", () => {
+test("the entry exports schema data, sanitization and link checks, and markRange", () => {
   expect(Object.keys(schemaEntry).sort()).toEqual([
     "RICH_TEXT_SCHEMA",
+    "isAllowedLinkHref",
     "markRange",
     "richTextSanitizeConfig",
     "richTextSchema",
@@ -34,6 +35,7 @@ test("the entry exports the schema as data, the sanitiser, the bare config and m
 });
 
 test("the editor entry keeps exporting the sanitise config and the sanitiser", () => {
+  expect(editor.isAllowedLinkHref).toBe(schemaEntry.isAllowedLinkHref);
   expect(editor.richTextSanitizeConfig).toBe(schemaEntry.richTextSanitizeConfig);
   expect(editor.sanitizeRichText).toBe(schemaEntry.sanitizeRichText);
   // The Schema for the `tools` set of custom Tools (OLDSUI-104), from both entry points.

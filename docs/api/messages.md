@@ -136,6 +136,8 @@ This page is updated together with the key. The gate `tests/i18n-gate.test.ts` c
 
 The Editor's strings ([rich-text-editor.md](../components/inputs/rich-text-editor.md)) live in the shared catalog, not in a catalog of their own. Keys with a dot are nested: `emojiName.*` is the name of each emoji, and `emojiCategory.*` is the name of each category. `typographyQuotes` is not text for the screen but the language of the quote set of the `typography` Tool: `ru` (guillemets and low-9 quotes) or `en` (curly quotes); a catalog of another language keeps `en`, or the `quotes` option sets the quotes.
 
+`sourceMarkdown` and `sourceMarkdownField` are optional in a full `UiMessages` catalog. The Editor uses the English defaults for any omitted labels.
+
 | Key                                   | Shape    | `en-US`                                                                          | `ru-RU`                                                                            |
 | ------------------------------------- | -------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `label`                               | string   | Rich text editor                                                                 | Редактор текста                                                                    |
@@ -409,6 +411,8 @@ The Editor's strings ([rich-text-editor.md](../components/inputs/rich-text-edito
 | `emojiName.luggage`                   | string   | Luggage                                                                          | Чемодан                                                                            |
 | `source`                              | string   | HTML                                                                             | HTML                                                                               |
 | `sourceField`                         | string   | HTML source                                                                      | HTML-код документа                                                                 |
+| `sourceMarkdown`                      | string   | Markdown                                                                         | Markdown                                                                           |
+| `sourceMarkdownField`                 | string   | Markdown source                                                                  | Markdown-код документа                                                             |
 | `invisibleCharacters`                 | string   | Invisible characters                                                             | Невидимые символы                                                                  |
 | `language`                            | string   | Language                                                                         | Язык                                                                               |
 | `languagePrimary`                     | function | —                                                                                | —                                                                                  |

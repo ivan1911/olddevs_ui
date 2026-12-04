@@ -104,11 +104,12 @@ export function Webhook({ body }: { body: string }) {
 }
 ```
 
-- **Languages** — the same as in the Editor: Python, TypeScript, JavaScript, Go,
-  HTML, JSON, YAML, Markdown. Case and spaces do not matter, aliases (`py`, `ts`,
-  `js`, `golang`, `htm`, `yml`, `md`) are resolved to the name. For an unknown
-  language and for empty code the helper returns `null`: `children` is empty,
-  and `CodeView` renders the code as is — with line numbers, if they are on.
+- **Languages.** Python, TypeScript and TSX, JavaScript and JSX, Go, HTML, JSON, YAML,
+  Markdown, Bash, SQL, Dockerfile, TOML and INI, Diff, and CSS. Pass a canonical name
+  or an alias from the [Editor language table](../inputs/rich-text-editor.md#code-block).
+  Language matching ignores case and surrounding whitespace. For an unknown language
+  or empty code the helper returns `null`, and `CodeView` renders the code as is
+  with line numbers if enabled.
 - **Nodes, not a string.** Code becomes React text nodes, tokens become `span`
   with `hljs-…` classes; markup inside the code stays text. The helper has no
   hooks and no `"use client"`: it can be called in both a server component and a client
@@ -120,11 +121,9 @@ export function Webhook({ body }: { body: string }) {
   your own highlighter, even with the same `hljs-…` classes, is not recolored.
 - **There are no line numbers with highlighting** — by the same rule as for any
   markup (the section below).
-- **Cost.** `CodeView` itself and the main `@olddevs/ui` entry point do not import the
-  highlighter. Lowlight, the highlight.js core and eight grammars — 22.6 kB
-  gzip — are included only for whoever imports `@olddevs/ui/editor/highlight`; you need
-  to install `lowlight` and `highlight.js` for it (Editor engine packages,
-  not in the kit's manifest).
+- **Cost.** The `@olddevs/ui/editor/highlight` entry point brings lowlight and the
+  highlight.js core and grammars. See [Import size](../../getting-started.md#import-size)
+  for its measured size. Install `lowlight` and `highlight.js` to use this helper.
 
 Why a helper and not a `language` prop: there is no conditional import, and a
 prop would keep the highlighter in the main entry point's graph for every consumer of

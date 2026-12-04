@@ -14,7 +14,9 @@ import type { UiMessages } from "./messages.js";
  * 2.0.0 it was baked in here as well, a consequence of ADR-0024 of the consuming
  * product; outside that product the reason fell away.
  */
-export const DEFAULT_MESSAGES: UiMessages = {
+export const DEFAULT_MESSAGES: UiMessages & {
+  editor: Required<Pick<UiMessages["editor"], "sourceMarkdown" | "sourceMarkdownField">>;
+} = {
   markdownView: {
     image: ({ alt }) => `[Image: ${alt}]`,
     imageWithoutAlt: "[Image]",
@@ -665,6 +667,8 @@ export const DEFAULT_MESSAGES: UiMessages = {
     },
     source: "HTML",
     sourceField: "HTML source",
+    sourceMarkdown: "Markdown",
+    sourceMarkdownField: "Markdown source",
     invisibleCharacters: "Invisible characters",
     language: "Language",
     languagePrimary: ({ language }) => `${language} (primary)`,

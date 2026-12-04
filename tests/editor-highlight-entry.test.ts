@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import * as highlightEntry from "../src/editor/highlight-entry.js";
 import { highlightCodeBlocks } from "../src/editor/highlight-entry.js";
 import { EDITOR_ENGINE } from "../scripts/editor-engine.mjs";
+import { CODE_SAMPLES as SAMPLES } from "./editor-code-samples.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const SRC = join(ROOT, "src");
@@ -31,17 +32,6 @@ function block(language: string | null, code: string): string {
   const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return `<pre><code${language ? ` class="language-${language}"` : ""}>${escaped}</code></pre>`;
 }
-
-const SAMPLES = {
-  python: "def greet(name):\n    return f'hi {name}'",
-  typescript: "const total: number = 1;",
-  javascript: "function sum(a, b) { return a + b; }",
-  go: 'func main() { fmt.Println("hi") }',
-  html: '<a href="/x">link</a>',
-  json: '{ "name": "ui", "version": 3, "private": true }',
-  yaml: "name: ui\nversion: 3",
-  markdown: "# Title\n\n- item",
-} as const;
 
 test.each(Object.entries(SAMPLES))(
   "a %s block gets hljs tokens and keeps its text",
@@ -180,11 +170,17 @@ test("the module graph of the entry holds lowlight and the grammars, and nothing
   const { files, packages } = moduleGraph(join(SRC, "editor", "highlight-entry.ts"));
 
   expect(packages).toEqual([
+    "highlight.js/lib/languages/bash",
+    "highlight.js/lib/languages/css",
+    "highlight.js/lib/languages/diff",
+    "highlight.js/lib/languages/dockerfile",
     "highlight.js/lib/languages/go",
+    "highlight.js/lib/languages/ini",
     "highlight.js/lib/languages/javascript",
     "highlight.js/lib/languages/json",
     "highlight.js/lib/languages/markdown",
     "highlight.js/lib/languages/python",
+    "highlight.js/lib/languages/sql",
     "highlight.js/lib/languages/typescript",
     "highlight.js/lib/languages/xml",
     "highlight.js/lib/languages/yaml",

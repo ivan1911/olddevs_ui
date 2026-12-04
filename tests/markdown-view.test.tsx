@@ -21,6 +21,22 @@ test("read paragraphs, emphasis, lists, quotes and GFM tables through the Markdo
   expect(screen.getByRole("table").textContent).toContain("NameValueA1");
 });
 
+test.each([
+  [undefined, ["H1", "H2", "H3", "H4", "H5", "H6"]],
+  [1, ["H2", "H3", "H4", "H5", "H6", "H6"]],
+  [2, ["H3", "H4", "H5", "H6", "H6", "H6"]],
+] as const)("shifts Markdown headings with headingOffset=%s and clamps at h6", (offset, tags) => {
+  render(
+    <MarkdownView
+      content={"# Title\n\n## *Section*\n\n### Topic\n\n#### Detail\n\n##### Note\n\n###### Deep"}
+      headingOffset={offset}
+    />
+  );
+
+  expect(screen.getAllByRole("heading").map((heading) => heading.tagName)).toEqual(tags);
+  expect(screen.getByRole("heading", { name: "Section" }).querySelector("em")).not.toBeNull();
+});
+
 test("code copy preserves semantic spaces and blank lines independently of highlight nodes", async () => {
   const user = userEvent.setup();
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -61,6 +77,46 @@ test("untrusted HTML, unsafe URLs and image syntax cannot create executable mark
   expect(container.textContent).toContain("[Image: A remote chart]");
   expect(container.textContent).toContain("[Image]");
   expect(container.textContent).toContain("script");
+});
+
+test("opt-in images load lazily from allowed URLs and keep text for rejected URLs", () => {
+  const { container } = render(
+    <MarkdownView
+      images="render"
+      content={[
+        "![Remote chart](https://image.example/chart.png)",
+        "![Local diagram](./diagrams/flow.svg)",
+        "![](/images/decorative.png)",
+        "![Script](javascript:alert%281%29) ![Data](data:image/png;base64,AAAA)",
+        "![Relative host](//image.example/chart.png) ![Encoded host](%2F%2Fimage.example/chart.png)",
+        "![Email](mailto:hello@example.com) ![Empty destination]()",
+        '<img src="https://image.example/raw.png" onerror="alert(1)">',
+      ].join("\n\n")}
+    />
+  );
+
+  const images = Array.from(container.querySelectorAll("img"));
+  expect(images.map((image) => image.getAttribute("src"))).toEqual([
+    "https://image.example/chart.png",
+    "./diagrams/flow.svg",
+    "/images/decorative.png",
+  ]);
+  expect(images.map((image) => image.getAttribute("alt"))).toEqual([
+    "Remote chart",
+    "Local diagram",
+    "",
+  ]);
+  expect(images.map((image) => image.getAttribute("loading"))).toEqual(["lazy", "lazy", "lazy"]);
+  for (const alt of [
+    "Script",
+    "Data",
+    "Relative host",
+    "Encoded host",
+    "Email",
+    "Empty destination",
+  ]) {
+    expect(screen.getByText(`[Image: ${alt}]`)).not.toBeNull();
+  }
 });
 
 test("streaming code updates keep keyboard focus on its existing copy action", () => {

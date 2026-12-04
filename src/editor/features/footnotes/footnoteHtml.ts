@@ -2,9 +2,8 @@
   FOOTNOTES IN THE DOCUMENT'S HTML (ADR-0076). The server-side half of the Tool: the narrow
   rule for `id` and `href="#…"` that `sanitizeRichText` applies (`schema.ts`).
 
-  The Schema has no anchors anywhere else: headings have no `id`, and the `link` Tool refuses `#`
-  (`isAllowedLinkHref`). The footnote's own markup is the single exception, and it is allowed
-  only in the exact shape the Editor writes, in the exact place:
+  The footnote anchors work even when ordinary fragment links are disabled. The markup is allowed
+  only in the shape and place the Editor writes:
 
   ```html
   <sup data-footnote-ref="k3x9q2mf"><a href="#fn-k3x9q2mf" id="fnref-k3x9q2mf" role="doc-noteref">1</a></sup>
@@ -29,8 +28,8 @@ import {
 } from "./footnoteNames.js";
 
 /**
- * The only `#` addresses the cleanup admits: `#fn-<key>` and `#fnref-<key>`. DOMPurify checks `href`
- * against this expression before the value reaches the hook, so the hook below decides WHERE.
+ * The fragment addresses available without opting into ordinary relative links. The hook below
+ * checks the markup of the footnote reference or backlink.
  */
 export const FOOTNOTE_ANCHOR_PATTERN = /^#fn(?:ref)?-[a-z0-9]{8}$/;
 
@@ -108,13 +107,8 @@ export function footnoteAttributeAllowed(
       if (node.nodeName !== "A") return false;
       const key = referenceKey(node);
       if (key !== null) return value === `#${footnoteId(key)}`;
-      // The backlink is told by its target, the role and the footnote around it.
-      const footnote = footnoteKeyAbove(node);
-      return (
-        footnote !== null &&
-        node.getAttribute("role") === "doc-backlink" &&
-        value === `#${referenceId(footnote)}`
-      );
+      // Ordinary fragment links use the regular link policy.
+      return node.getAttribute("role") === "doc-backlink" ? isBacklink(node) : undefined;
     }
     default:
       return undefined;
@@ -150,11 +144,12 @@ export function checkFootnote(node: Element): boolean {
     node.replaceChildren(anchor);
     return true;
   }
-  if (node.nodeName === "A" && node.getAttribute("href")?.startsWith("#")) {
-    if (node.getAttribute("role") === "doc-backlink" && !node.textContent?.trim()) {
+  if (node.nodeName === "A" && node.hasAttribute("href")) {
+    const role = node.getAttribute("role");
+    if (role === "doc-backlink" && !node.textContent?.trim()) {
       node.textContent = BACKLINK_TEXT;
     }
-    return true;
+    return role === "doc-noteref" || role === "doc-backlink";
   }
   return false;
 }
