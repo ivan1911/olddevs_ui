@@ -138,8 +138,23 @@ export function renderMatrix(): ReactElement {
   els.push(
     h(MarkdownView, {
       key: "markdown",
-      content:
-        "Text with `inline code`, [link](/guide).\n\n> Quote\n\n- Item\n\n1. Item\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```js\nconst x=1;\n```\n\n---",
+      images: "render",
+      content: [
+        "# Heading one",
+        "## Heading two",
+        "### Heading three",
+        "#### Heading four",
+        "##### Heading five",
+        "###### Heading six",
+        "Text with `inline code`, [link](/guide).",
+        "> Quote",
+        "- Item",
+        "1. Item",
+        "| A | B |\n| --- | --- |\n| 1 | 2 |",
+        "```js\nconst x=1;\n```",
+        "---",
+        "![Diagram](https://example.com/diagram.png)",
+      ].join("\n\n"),
     })
   );
 

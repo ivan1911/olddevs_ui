@@ -12,7 +12,7 @@ import { Button } from "../../../components/actions/Button.js";
 import { FormField } from "../../../components/inputs/FormField.js";
 import { TextControl } from "../../../components/inputs/TextControl.js";
 import { useMessages } from "../../../i18n/useMessages.js";
-import { normalizeLinkInput } from "./link.js";
+import { allowsRelativeLinks, normalizeLinkInput } from "./link.js";
 
 /**
  * Content of the link address popover: opened by `Mod+K` and by the "Link" button of the
@@ -51,7 +51,7 @@ export function LinkForm({ editor, onDone }: { editor: Editor; onDone: () => voi
       else onDone();
       return;
     }
-    const href = normalizeLinkInput(text);
+    const href = normalizeLinkInput(draft, allowsRelativeLinks(editor));
     if (!href) {
       setInvalid(true);
       return;

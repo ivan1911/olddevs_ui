@@ -24,6 +24,7 @@
  */
 export {
   RICH_TEXT_SCHEMA,
+  isAllowedLinkHref,
   richTextSanitizeConfig,
   richTextSchema,
   sanitizeRichText,
@@ -33,7 +34,9 @@ export type {
   RichTextAttributeHookEvent,
   RichTextCustomBlockRules,
   RichTextCustomMarkRules,
+  RichTextLinkOptions,
   RichTextPurifier,
   RichTextSanitizeConfig,
+  RichTextSanitizeOptions,
   RichTextSchema,
 } from "./core/schema.js";

@@ -73,6 +73,15 @@ test("what the editor writes with custom tools passes the sanitiser with the sam
   expect(sanitizeRichText(saved, purify, ALL_TOOLS)).toBe(saved);
 });
 
+test("the options object preserves both custom tools and relative document links", () => {
+  const relativeCard = card.replace("https://example.com/a", "./card");
+  const html = '<p><a href="./docs.md">Docs</a></p>' + relativeCard;
+  expect(sanitizeRichText(html, purify, { tools: ALL_TOOLS, allowRelativeLinks: true })).toBe(
+    '<p><a href="./docs.md" rel="noopener noreferrer">Docs</a></p>' +
+      relativeCard.replace(' data-test_href="./card"', "")
+  );
+});
+
 test("without the third argument the sanitiser keeps the kit schema only, as before", () => {
   expect(sanitizeRichText(DOCUMENT, purify)).toBe(
     "<p>Hi  and <strong>noted</strong></p><p>a</p><blockquote><p>b</p></blockquote>Card" +

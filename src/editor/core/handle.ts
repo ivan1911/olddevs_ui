@@ -32,10 +32,10 @@ export interface RichTextEditorHandleMethods {
   /**
    * Focus the Document: `"end"` puts the caret at the end (the default), `"start"` at the start,
    * `"restore"` where the selection was before focus left (for example, after one of the Editor's
-   * own dialogs or menus, or an external panel). In Source mode, the focus goes to the HTML field.
+   * own dialogs or menus, or an external panel). In Source mode, the focus goes to the Source field.
    */
   focus(position?: "start" | "end" | "restore"): void;
-  /** Remove focus from the Document (in Source mode, from the HTML field). */
+  /** Remove focus from the Document (in Source mode, from the Source field). */
   blur(): void;
   /**
    * Insert HTML at the caret, replacing the selection. `true` means inserted; `false` means not
@@ -57,7 +57,7 @@ export interface RichTextEditorHandleMethods {
   /**
    * The Document's text without markup; Blocks are separated by a blank line, and an Atom is
    * represented by its Atom text (`atomText.ts`). Before mount, `""`. In Source mode it first
-   * applies the edit made in the HTML field, as `getHTML()` does.
+   * applies the edit made in the Source field, as `getHTML()` does.
    */
   getText(): string;
   /**
@@ -115,14 +115,14 @@ export interface HandleHost {
    * Schema would drop it on parse, and an empty table would become an empty field.
    */
   tables: boolean;
-  /** Source mode is open: the Document is hidden, and the author edits the HTML field. */
+  /** Source mode is open: the Document is hidden, and the author edits the Source field. */
   sourceOpen: () => boolean;
   sourceField: () => HTMLTextAreaElement | null;
-  /** Apply the HTML field edit to the Document (as `getHTML()` does). */
+  /** Apply the Source field edit to the Document (as `getHTML()` does). */
   applySource: () => void;
-  /** Rewrite the HTML field from scratch: the Document changed from outside the field. */
+  /** Rewrite the Source field from scratch: the Document changed from outside the field. */
   rewriteSource: (editor: Editor) => void;
-  /** Whether the Document is empty by the kit's rule, taking into account an unapplied edit of the HTML field. */
+  /** Whether the Document is empty by the kit's rule, taking into account an unapplied edit of the Source field. */
   fieldEmpty: (editor: Editor) => boolean;
   /** Commands of a Tool in the set; `null` means there is no Tool or no commands (`ToolDescriptor.commands`). */
   commands: (name: string) => object | null;
@@ -238,7 +238,7 @@ function textContent(text: string, inCode: boolean): JSONContent[] {
 export function createHandleMethods(host: HandleHost): RichTextEditorHandleMethods {
   const { editor } = host;
   const history = (command: "undo" | "redo") => {
-    // HTML mode: the Document is hidden, and the HTML field has its own native undo.
+    // Source mode: the Document is hidden, and the Source field has its own native undo.
     if (!usable(editor) || !host.editable || host.sourceOpen()) return;
     // Without the `history` Tool the engine has no such command — undo is silent.
     if (typeof editor.commands[command] === "function") editor.commands[command]();

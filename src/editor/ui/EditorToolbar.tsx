@@ -245,10 +245,10 @@ export interface EditorToolbarProps {
    */
   shortcutsReference?: boolean;
   /**
-   * Source mode: the "HTML" button and its state. The mode is held by `RichTextEditor`.
+   * Source mode: the Source toggle and its state. The mode is held by `RichTextEditor`.
    * Without the prop there is no button, as on the floating Toolbar.
    */
-  source?: { active: boolean; onToggle: () => void };
+  source?: { active: boolean; label: string; onToggle: () => void };
   /**
    * The "Find" button at the right edge, before the keyboard shortcuts popover.
    * The find panel is held by `RichTextEditor`. Without the prop there is no button, as on
@@ -321,9 +321,9 @@ export function EditorToolbar({
   const toolButtons = entries.flatMap((entry) => (entry.kind === "tool" ? [entry.button] : []));
   const insertItems = insertItemsFor(tools);
   /*
-    HTML mode: there is no Document on screen, so the Toolbar's actions have nothing to apply
+    Source mode: there is no Document on screen, so the Toolbar's actions have nothing to apply
     to. The buttons and menus are `aria-disabled` and stay in the arrow-key traversal. Only
-    the "HTML" button itself and the keyboard shortcuts popover are available.
+    the Source toggle itself and the keyboard shortcuts popover are available.
   */
   const locked = source?.active ?? false;
 
@@ -425,15 +425,19 @@ export function EditorToolbar({
   };
 
   /*
-    The "HTML" button is a mode toggle with `aria-pressed`. It has no shortcut (per the slice
+    The Source toggle is a mode toggle with `aria-pressed`. It has no shortcut (per the slice
     spec), and its tooltip is its name. A disabled field disables it too: the mode stays open,
-    while the HTML field is disabled along with it.
+    while the Source field is disabled along with it.
   */
-  const renderSourceButton = ({ active, onToggle }: NonNullable<EditorToolbarProps["source"]>) => (
-    <Tooltip key="source" content={messages.source}>
+  const renderSourceButton = ({
+    active,
+    label,
+    onToggle,
+  }: NonNullable<EditorToolbarProps["source"]>) => (
+    <Tooltip key="source" content={label}>
       <button
         type="button"
-        aria-label={messages.source}
+        aria-label={label}
         aria-pressed={active}
         disabled={disabled}
         onClick={onToggle}
@@ -542,7 +546,7 @@ export function EditorToolbar({
           <div className="ml-auto flex items-center gap-0.5">
             {search && (
               /*
-                The panel toggle: `aria-pressed` means the panel is open. In HTML mode there is
+                The panel toggle: `aria-pressed` means the panel is open. In Source mode there is
                 no Document on screen, so there is nowhere to search. The button is `aria-disabled`,
                 like the other actions.
               */
@@ -597,7 +601,7 @@ export function EditorToolbar({
 
 export interface ToolbarSkeletonProps {
   tools: ToolList;
-  /** Whether the "HTML" button is present (the Toolbar's `source`). */
+  /** Whether the Source toggle is present (the Toolbar's `source`). */
   source: boolean;
   /** Whether the "Find" button and the keyboard shortcuts popover at the right edge are present. */
   search: boolean;

@@ -16,7 +16,7 @@ import type { ToolDescriptor } from "../../core/toolDescriptor.js";
  */
 export const LINK_TOOL: ToolDescriptor = {
   name: "link",
-  engine: () => [RichLink],
+  engine: ({ allowRelativeLinks }) => [RichLink.configure({ allowRelativeLinks })],
   kitTags: ["a"],
   buttons: [
     {

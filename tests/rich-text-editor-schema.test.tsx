@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
+import createDOMPurify from "dompurify";
 import { createRef } from "react";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import {
@@ -9,7 +10,11 @@ import {
   type RichTextEditorProps,
 } from "../src/editor/index.js";
 import { TOOLS } from "../src/editor/core/tools.js";
-import { RICH_TEXT_SCHEMA } from "../src/editor/core/schema.js";
+import {
+  RICH_TEXT_SCHEMA,
+  isAllowedLinkHref,
+  sanitizeRichText,
+} from "../src/editor/schema-entry.js";
 import { loadLazyBuiltins } from "./editor-lazy-builtins.js";
 
 // Lazy `codeBlock` and `table` (OLDSUI-111): `full` is ready in `render` after the chunks load.
@@ -40,6 +45,72 @@ function paste(html: string): string {
   act(() => void editor.view.pasteHTML(html, new Event("paste") as ClipboardEvent));
   return editor.getHTML();
 }
+
+test("relative links are scoped to each editor and each sanitizer call", () => {
+  const paths = [
+    "./0001-contour.md",
+    "../GLOSSARY.md",
+    "/docs/spec.md",
+    "#consequences",
+    "README.md",
+    "?tab=details",
+    "./With%20spaces.md",
+  ];
+  const links = paths.map((href) => `<a href="${href}">${href}</a>`).join(" ");
+  const html = `<p>${links}</p>`;
+  const plain = `<p>${paths.join(" ")}</p>`;
+  const withLinks = html.replaceAll('">', '" rel="noopener noreferrer">');
+  const enabled = createRef<RichTextEditorHandle>();
+  const strict = createRef<RichTextEditorHandle>();
+  render(
+    <>
+      <RichTextEditor ref={strict} aria-label="Strict" defaultValue={html} />
+      <RichTextEditor ref={enabled} aria-label="Relative" defaultValue={html} allowRelativeLinks />
+    </>
+  );
+  expect(strict.current!.getHTML()).toBe(plain);
+  expect(enabled.current!.getHTML()).toBe(withLinks);
+
+  const purify = createDOMPurify(window);
+  expect(sanitizeRichText(html, purify, { allowRelativeLinks: true })).toBe(withLinks);
+  expect(sanitizeRichText(html, purify)).toBe(plain);
+  expect(sanitizeRichText(html, purify, { allowRelativeLinks: false })).toBe(plain);
+  for (const href of paths) {
+    expect(isAllowedLinkHref(href), href).toBe(false);
+    expect(isAllowedLinkHref(href, { allowRelativeLinks: true }), href).toBe(true);
+  }
+});
+
+test.each([false, true])(
+  "unsafe addresses are rejected with allowRelativeLinks=%s",
+  (allowRelativeLinks) => {
+    const opt = { allowRelativeLinks };
+    const hrefs = [
+      "//evil.example",
+      "%252f%252fevil.example",
+      "javascript:alert(1)",
+      "java%73cript%3Aalert(1)",
+      "%20javascript%3aalert(1)",
+      "javascript&colon;alert(1)",
+      "data:text/html,x",
+      "vbscript:alert(1)",
+      "./back\\slash",
+      "https://example.test/%5Cevil",
+      "https://example.test/%zz",
+      "https://exam\tple.test",
+      "\nhttps://example.test",
+      "https://example.test/%2509",
+    ];
+    for (const href of hrefs) expect(isAllowedLinkHref(href, opt), href).toBe(false);
+    const html = `<p>${hrefs.map((href) => `<a href="${href}">text</a>`).join(" ")}</p>`;
+    const expected = `<p>${hrefs.map(() => "text").join(" ")}</p>`;
+    expect(sanitizeRichText(html, createDOMPurify(window), opt)).toBe(expected);
+
+    const ref = createRef<RichTextEditorHandle>();
+    render(<RichTextEditor ref={ref} aria-label="Body" defaultValue={html} {...opt} />);
+    expect(ref.current!.getHTML()).toBe(expected);
+  }
+);
 
 /** Tags and attributes of the markup: what the server-side sanitizer will see. */
 function inventory(html: string) {

@@ -5,7 +5,9 @@ import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useMessages } from "../../i18n/useMessages.js";
 import { cn } from "../../lib/cn.js";
+import { IMAGE_PROTOCOL_PATTERN, safeUrl } from "../../lib/safe-url.js";
 import { CodeView } from "./CodeView.js";
+import { Heading, type HeadingProps } from "./Heading.js";
 import { Link } from "./Link.js";
 
 export interface MarkdownViewProps {
@@ -13,41 +15,25 @@ export interface MarkdownViewProps {
   content: string;
   /** Indicates a growing answer; incomplete syntax stays literal in either mode. */
   streaming?: boolean;
+  /** Shifts heading levels down to fit a containing document, at most to h6. Defaults to 0. */
+  headingOffset?: 0 | 1 | 2;
+  /** Defaults to localized text. Enable lazy loading for Markdown images with allowed URLs. */
+  images?: "text" | "render";
   className?: string;
   /** Trusted display nodes inside CodeView; copying always uses the plain code string. */
   renderCode?: (code: string, language: string | undefined) => ReactNode;
 }
 
-function safeUrl(value: string): string {
-  const url = value.trim();
-  if (
-    [...url].some((char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127) ||
-    url.startsWith("//") ||
-    url.includes("\\")
-  )
-    return "";
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(url);
-  } catch {
-    return "";
-  }
-  if (
-    [...decoded].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ||
-    decoded.includes("\\") ||
-    decoded.startsWith("//")
-  )
-    return "";
-  const decodedScheme = /^([a-z][a-z\d+.-]*):/i.exec(decoded);
-  if (decodedScheme && !/^(https?|mailto)$/i.test(decodedScheme[1]!)) return "";
-  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(url);
-  return !scheme || /^(https?|mailto)$/i.test(scheme[1]!) ? url : "";
+function transformUrl(value: string, key: string): string {
+  return safeUrl(value, true, key === "src" ? IMAGE_PROTOCOL_PATTERN : undefined);
 }
 
-const RenderCodeContext = createContext<MarkdownViewProps["renderCode"]>(undefined);
+const MarkdownRenderContext = createContext<
+  Pick<MarkdownViewProps, "headingOffset" | "images" | "renderCode">
+>({});
 
 function MarkdownCode({ node }: ExtraProps) {
-  const renderCode = useContext(RenderCodeContext);
+  const { renderCode } = useContext(MarkdownRenderContext);
   const codeNode = node?.children.find(
     (child) => child.type === "element" && child.tagName === "code"
   );
@@ -69,8 +55,37 @@ function MarkdownCode({ node }: ExtraProps) {
   );
 }
 
-function MarkdownImage({ alt }: { alt?: string }) {
+const HEADINGS = [
+  { as: "h1", level: 1, className: "mt-6 mb-3" },
+  { as: "h2", level: 2, className: "mt-5 mb-3" },
+  { as: "h3", level: 3, className: "mt-4 mb-2" },
+  { as: "h4", level: 4, className: "mt-3 mb-2" },
+  { as: "h5", level: 4, className: "mt-3 mb-2 text-sm" },
+  { as: "h6", level: 4, className: "mt-3 mb-2 text-sm font-medium" },
+] as const satisfies readonly Pick<HeadingProps, "as" | "level" | "className">[];
+
+function markdownHeading(sourceLevel: number) {
+  return function MarkdownHeading({ children }: { children?: ReactNode }) {
+    const { headingOffset = 0 } = useContext(MarkdownRenderContext);
+    const level = Math.min(sourceLevel + headingOffset, HEADINGS.length);
+    return <Heading {...HEADINGS[level - 1]!}>{children}</Heading>;
+  };
+}
+
+function MarkdownImage({ alt = "", src, title }: { alt?: string; src?: string; title?: string }) {
+  const { images } = useContext(MarkdownRenderContext);
   const messages = useMessages().markdownView;
+  if (images === "render" && src) {
+    return (
+      <img
+        alt={alt}
+        src={src}
+        title={title}
+        loading="lazy"
+        className="h-auto max-w-full rounded-md"
+      />
+    );
+  }
   return <span>{alt ? messages.image({ alt }) : messages.imageWithoutAlt}</span>;
 }
 
@@ -92,6 +107,12 @@ function MarkdownTable({ children }: { children?: ReactNode }) {
 
 // Stable element components keep code actions mounted when content or highlighting changes.
 const COMPONENTS: Components = {
+  h1: markdownHeading(1),
+  h2: markdownHeading(2),
+  h3: markdownHeading(3),
+  h4: markdownHeading(4),
+  h5: markdownHeading(5),
+  h6: markdownHeading(6),
   pre: MarkdownCode,
   img: MarkdownImage,
   table: MarkdownTable,
@@ -106,11 +127,13 @@ const REMARK_PLUGINS = [remarkGfm];
 export function MarkdownView({
   content,
   streaming = false,
+  headingOffset = 0,
+  images = "text",
   className,
   renderCode,
 }: MarkdownViewProps) {
   return (
-    <RenderCodeContext.Provider value={renderCode}>
+    <MarkdownRenderContext.Provider value={{ headingOffset, images, renderCode }}>
       <div
         data-streaming={streaming || undefined}
         className={cn(
@@ -126,12 +149,12 @@ export function MarkdownView({
         <Markdown
           remarkPlugins={REMARK_PLUGINS}
           skipHtml
-          urlTransform={safeUrl}
+          urlTransform={transformUrl}
           components={COMPONENTS}
         >
           {content}
         </Markdown>
       </div>
-    </RenderCodeContext.Provider>
+    </MarkdownRenderContext.Provider>
   );
 }

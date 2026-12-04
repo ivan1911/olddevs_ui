@@ -21,15 +21,19 @@ import { trimPaste } from "./pasteTrim.js";
  */
 export const EXTERNAL_CHANGE = "olddevsExternalChange";
 
+/** Fit a fragment into the whole Document, including any required empty Block. */
+export function documentReplacement(editor: Editor, content: Fragment) {
+  const { tr, doc } = editor.state;
+  return tr.replace(0, doc.content.size, new Slice(content, 0, 0));
+}
+
 /**
  * The whole Document as new content, a Programmatic replacement: one transaction with the
  * `EXTERNAL_CHANGE` meta, which the limit does not truncate. This is how `setMarkdown()` and
  * `setJSON()` replace the Document.
  */
 export function replaceDocument(editor: Editor, content: Fragment): void {
-  const { tr, doc } = editor.state;
-  const slice = new Slice(content, 0, 0);
-  editor.view.dispatch(tr.replace(0, doc.content.size, slice).setMeta(EXTERNAL_CHANGE, true));
+  editor.view.dispatch(documentReplacement(editor, content).setMeta(EXTERNAL_CHANGE, true));
 }
 
 /**

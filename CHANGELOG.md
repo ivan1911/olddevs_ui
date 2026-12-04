@@ -1,5 +1,21 @@
 # @olddevs/ui
 
+## 4.14.0
+
+### Minor Changes
+
+- 932e368: Highlight Bash, SQL, Dockerfile, TOML and INI, Diff, and CSS in the Editor and in
+  `@olddevs/ui/editor/highlight`. The Editor keeps their canonical language names
+  when importing and exporting Markdown fences. TSX and JSX resolve to TypeScript
+  and JavaScript, respectively.
+- 932e368: Add a Markdown Source mode to `RichTextEditor`. Set `sourceFormat="markdown"` to edit the Document as Markdown in the built-in Source field. The Editor's value and native form submissions use HTML.
+- 932e368: Set `allowRelativeLinks` on `RichTextEditor` and in the server's `sanitizeRichText` options to preserve relative paths and fragment links in HTML and Markdown. The lightweight `@olddevs/ui/editor/schema` entry also exports `isAllowedLinkHref` for checking individual destinations.
+- 932e368: Style all six heading levels in `MarkdownView` and add `headingOffset` to fit an embedded document into the surrounding page outline. Enable `images="render"` to lazily load allowed Markdown images. The default continues to show localized image text.
+
+### Patch Changes
+
+- f440307: Keep ChatTranscript following unless the viewport actually moves up: a downward swipe, or upward input with no room to scroll, no longer pauses it, and neither does a popup trigger with `aria-haspopup`. ChatMessage no longer leaves an empty name slot for an empty `author`.
+
 ## 4.13.1
 
 ### Patch Changes

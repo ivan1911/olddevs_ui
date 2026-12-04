@@ -27,13 +27,20 @@ export { RichTextToc } from "./features/toc/RichTextToc.js";
 export type { RichTextTocProps } from "./features/toc/RichTextToc.js";
 export type { FieldNotice, FieldNoticeTone } from "./core/fieldNotice.js";
 export type { RichTextSurface } from "./styles/surface.js";
-export { richTextSanitizeConfig, richTextSchema, sanitizeRichText } from "./core/schema.js";
+export {
+  isAllowedLinkHref,
+  richTextSanitizeConfig,
+  richTextSchema,
+  sanitizeRichText,
+} from "./core/schema.js";
 export type {
   RichTextAttributeHookEvent,
   RichTextCustomBlockRules,
   RichTextCustomMarkRules,
+  RichTextLinkOptions,
   RichTextPurifier,
   RichTextSanitizeConfig,
+  RichTextSanitizeOptions,
   RichTextSchema,
 } from "./core/schema.js";
 export { RICH_TEXT_PRESETS } from "./core/tools.js";

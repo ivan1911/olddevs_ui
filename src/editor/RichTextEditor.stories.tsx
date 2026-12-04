@@ -2917,13 +2917,16 @@ export const DateMentionRussian: Story = {
   ),
 };
 
-/** Open the HTML mode as soon as the Toolbar appears: a click on the "HTML" button. */
+/** Open Source mode as soon as the Toolbar appears. */
 function OpenedSource(props: Partial<RichTextEditorProps>) {
   const root = useRef<HTMLDivElement>(null);
+  const label = props.sourceFormat === "markdown" ? "Markdown" : "HTML";
   useEffect(() => {
     let frame = 0;
     const tick = () => {
-      const button = root.current?.querySelector<HTMLButtonElement>('button[aria-label="HTML"]');
+      const button = root.current?.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`
+      );
       if (!button) {
         frame = requestAnimationFrame(tick);
         return;
@@ -2932,7 +2935,7 @@ function OpenedSource(props: Partial<RichTextEditorProps>) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [label]);
   return (
     <div ref={root} className="max-w-[640px]">
       <RichTextEditor aria-label="Document" defaultValue={SAMPLE} {...props} />
@@ -2957,6 +2960,16 @@ export const SourceMode: Story = {
 /** HTML mode on a `surface="paper"` sheet: a light sheet, and a dark field in the kit's color. */
 export const SourceModePaper: Story = {
   render: () => <OpenedSource surface="paper" />,
+};
+
+/** Edit the Document's Markdown, then use the Markdown button to return to the visual Editor. */
+export const MarkdownSourceMode: Story = {
+  render: () => (
+    <OpenedSource
+      sourceFormat="markdown"
+      defaultValue="<h2>Release notes</h2><p>Review the <strong>changes</strong> before publishing.</p>"
+    />
+  ),
 };
 
 const SEARCH_SAMPLE =

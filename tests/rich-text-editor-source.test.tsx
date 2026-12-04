@@ -5,6 +5,8 @@ import { createRef } from "react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { FormField } from "../src/components/inputs/FormField.js";
 import { UiProvider } from "../src/i18n/UiProvider.js";
+import type { UiMessages } from "../src/index.js";
+import { messages as en } from "../src/locales/en.js";
 import { messages as ru } from "../src/locales/ru.js";
 import {
   RichTextEditor,
@@ -22,9 +24,8 @@ afterEach(() => {
 });
 
 /**
- * The Editor's HTML mode (OLDSUI-76): the "HTML" button on the fixed Toolbar
- * replaces the Document with a field holding the source HTML, and the output applies the edit
- * through the Schema, like the incoming `value`.
+ * Source mode on the fixed Toolbar opens a field with the Document as HTML or Markdown.
+ * Applying a draft replaces the Document through the Schema and emits HTML.
  *
  * There is one seam, the public `RichTextEditor`: what the person sees and hears, and what
  * the owner receives (`onChange`, `ref`, the form). The formatting module is not tested on its
@@ -43,7 +44,8 @@ function renderEditor(props: Partial<RichTextEditorProps> = {}) {
   return { ...view, handle, editor: handle.editor };
 }
 
-const sourceButton = () => screen.queryByRole<HTMLButtonElement>("button", { name: "HTML" });
+const sourceButton = (format = "HTML") =>
+  screen.queryByRole<HTMLButtonElement>("button", { name: format });
 
 test("the full preset has the HTML button on the fixed toolbar, the basic one does not", () => {
   renderEditor();
@@ -74,6 +76,20 @@ test("floating, bubble and no toolbar have no HTML button, nor does a read-only 
 });
 
 const sourceField = () => screen.queryByRole("textbox", { name: "HTML source" });
+
+test("Source mode applies the same relative link policy as the editor", async () => {
+  const user = userEvent.setup();
+  const { handle } = renderEditor({ allowRelativeLinks: true });
+  await user.click(sourceButton()!);
+  fireEvent.change(sourceField()!, {
+    target: { value: '<p><a href="#section">Section</a> <a href="//evil.example">bad</a></p>' },
+  });
+  let html: string | undefined;
+  act(() => {
+    html = handle.getHTML();
+  });
+  expect(html).toBe('<p><a href="#section" rel="noopener noreferrer">Section</a> bad</p>');
+});
 
 test("the HTML button swaps the document for a field with its formatted HTML", async () => {
   const user = userEvent.setup();
@@ -157,11 +173,88 @@ test("in HTML mode the other toolbar actions are aria-disabled and stay in the a
   expect(screen.queryByRole("textbox", { name: "HTML source" })).not.toBeNull();
 });
 
-/** Replaces the whole text of the HTML field: `fireEvent.change`, like an edit by the author. */
-function typeSource(text: string) {
-  const field = screen.getByRole("textbox", { name: "HTML source" });
+/** Replaces the whole text of the Source field, like an edit by the author. */
+function typeSource(text: string, format = "HTML") {
+  const field = screen.getByRole("textbox", { name: `${format} source` });
   act(() => void fireEvent.change(field, { target: { value: text } }));
 }
+
+test("the Markdown toggle shows Markdown and applies edits as one visual edit with HTML output", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const initial = "<h2>Draft</h2><p><strong>Notes</strong></p>";
+  const { handle } = renderEditor({ sourceFormat: "markdown", defaultValue: initial, onChange });
+  const button = screen.getByRole("button", { name: "Markdown" });
+  await user.click(button);
+
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown source" });
+  expect(document.activeElement).toBe(field);
+  expect(field.value.trim()).toBe("## Draft\n\n**Notes**");
+  typeSource("### Published\n\n**Ready**", "Markdown");
+  expect(onChange).not.toHaveBeenCalled();
+  await user.click(button);
+
+  const output = "<h3>Published</h3><p><strong>Ready</strong></p>";
+  expect(screen.getByRole("heading", { level: 3, name: "Published" })).toBeDefined();
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Body" }))
+  );
+  expect(handle.getHTML()).toBe(output);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(output);
+
+  act(() => handle.undo());
+  expect(handle.getHTML()).toBe(initial);
+});
+
+test("Markdown source labels fall back for an older typed catalog and support the Russian override", async () => {
+  const { sourceMarkdown, sourceMarkdownField, ...previousEditor } = en.editor;
+  const previousMessages: UiMessages = { ...en, editor: previousEditor };
+  const user = userEvent.setup();
+  const tree = (messages: UiMessages, locale: string) => (
+    <UiProvider messages={messages} locale={locale}>
+      <RichTextEditor aria-label="Body" sourceFormat="markdown" tools={["source"]} />
+    </UiProvider>
+  );
+  const { rerender } = render(tree(previousMessages, "en-US"));
+  const button = screen.getByRole("button", { name: sourceMarkdown });
+  await user.click(button);
+  const source = screen.getByRole("textbox", { name: sourceMarkdownField });
+  expect(source.getAttribute("aria-label")).toBe("Markdown source");
+
+  rerender(tree(ru, "ru-RU"));
+  expect(source.getAttribute("aria-label")).toBe(ru.editor.sourceMarkdownField);
+  expect(source.getAttribute("aria-label")).not.toBe("Markdown source");
+});
+
+test("opening Markdown source preserves visual formatting when the source has never been edited", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const initial = '<p data-align="center">Keep the alignment</p>';
+  const { handle } = renderEditor({ sourceFormat: "markdown", defaultValue: initial, onChange });
+  const button = sourceButton("Markdown")!;
+  await user.click(button);
+  expect(fieldValue("Markdown").trim()).toBe("Keep the alignment");
+  expect(handle.getHTML()).toBe(initial);
+  await user.click(button);
+
+  expect(handle.getHTML()).toBe(initial);
+  expect(handle.canUndo()).toBe(false);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("blurring Markdown source applies a draft past the character limit without truncation", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const { handle } = renderEditor({ sourceFormat: "markdown", maxLength: 10, onChange });
+  await user.click(sourceButton("Markdown")!);
+  typeSource("**a much longer text**", "Markdown");
+  await user.click(screen.getByRole("button", { name: "Before" }));
+
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("<p><strong>a much longer text</strong></p>");
+  expect(screen.getByText("8 characters over the limit")).toBeDefined();
+  expect(handle.getHTML()).toBe("<p><strong>a much longer text</strong></p>");
+  expect(fieldValue("Markdown")).toBe("**a much longer text**");
+});
 
 test("leaving the mode applies the edit through the schema and calls onChange once", async () => {
   const user = userEvent.setup();
@@ -316,7 +409,7 @@ test("blur of the HTML field applies the edit and updates the hidden form field"
 });
 
 /** A form with the Editor: submit and `new FormData` from the HTML mode. */
-function renderInForm() {
+function renderInForm(sourceFormat?: RichTextEditorProps["sourceFormat"]) {
   const ref = createRef<RichTextEditorHandle>();
   const onChange = vi.fn();
   const submitted: FormData[] = [];
@@ -332,6 +425,7 @@ function renderInForm() {
         aria-label="Body"
         name="body"
         defaultValue="<p>old</p>"
+        sourceFormat={sourceFormat}
         onChange={onChange}
       />
       <button type="submit">Send</button>
@@ -367,6 +461,31 @@ test("FormData read from HTML mode carries the edit", async () => {
   expect(data.get("body")).toBe("<h2>Saved</h2>");
 });
 
+test("submitting the native form applies Markdown source and sends the resulting HTML", async () => {
+  const user = userEvent.setup();
+  const { form, onChange, submitted } = renderInForm("markdown");
+  await user.click(sourceButton("Markdown")!);
+  typeSource("## Saved", "Markdown");
+  act(() => form.requestSubmit());
+
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]!.get("body")).toBe("<h2>Saved</h2>");
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("<h2>Saved</h2>");
+});
+
+test("a FormData read includes a Markdown draft that is still in focus", async () => {
+  const user = userEvent.setup();
+  const { form, onChange } = renderInForm("markdown");
+  await user.click(sourceButton("Markdown")!);
+  typeSource("## Draft", "Markdown");
+  // jsdom requires a synthetic event for the browser's `formdata` callback.
+  const data = new FormData(form);
+  act(() => void form.dispatchEvent(Object.assign(new Event("formdata"), { formData: data })));
+
+  expect(data.get("body")).toBe("<h2>Draft</h2>");
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("<h2>Draft</h2>");
+});
+
 test("getHTML and getMarkdown in HTML mode return the current edit after the schema", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
@@ -383,8 +502,104 @@ test("getHTML and getMarkdown in HTML mode return the current edit after the sch
   expect(onChange).toHaveBeenCalledTimes(2);
 });
 
-const fieldValue = () =>
-  (screen.getByRole("textbox", { name: "HTML source" }) as HTMLTextAreaElement).value;
+const fieldValue = (format = "HTML") =>
+  screen.getByRole<HTMLTextAreaElement>("textbox", { name: `${format} source` }).value;
+
+test("the handle applies pending Markdown and returns the requested format through the Schema", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const { handle } = renderEditor({
+    sourceFormat: "markdown",
+    tools: ["source", "bold"],
+    onChange,
+  });
+  await user.click(sourceButton("Markdown")!);
+
+  typeSource("## Schema **keeps this**", "Markdown");
+  expect(handle.getHTML()).toBe("<p>Schema <strong>keeps this</strong></p>");
+  typeSource("## Schema **reads this**", "Markdown");
+  expect(handle.getMarkdown().trim()).toBe("Schema **reads this**");
+  expect(onChange.mock.calls).toEqual([
+    ["<p>Schema <strong>keeps this</strong></p>"],
+    ["<p>Schema <strong>reads this</strong></p>"],
+  ]);
+});
+
+test("controlled replacements rewrite Markdown source, while emitted echoes keep the draft as typed", async () => {
+  const user = userEvent.setup();
+  const ref = createRef<RichTextEditorHandle>();
+  const onChange = vi.fn();
+  const tree = (value: string, sourceFormat: RichTextEditorProps["sourceFormat"] = "markdown") => (
+    <RichTextEditor
+      ref={ref}
+      aria-label="Body"
+      value={value}
+      onChange={onChange}
+      sourceFormat={sourceFormat}
+    />
+  );
+  const { rerender } = render(tree("<p>Old</p>"));
+  await user.click(sourceButton("Markdown")!);
+
+  typeSource("## New\n", "Markdown");
+  // The format is fixed for this mount, even though the caller changed the prop.
+  rerender(tree("<p>Old</p>", "html"));
+  expect(sourceButton("Markdown")!.getAttribute("aria-pressed")).toBe("true");
+  expect(fieldValue("Markdown")).toBe("## New\n");
+  expect(ref.current!.getHTML()).toBe("<h2>New</h2>");
+
+  rerender(tree("<h2>New</h2>"));
+  expect(fieldValue("Markdown")).toBe("## New\n");
+  typeSource("## Unsaved", "Markdown");
+  rerender(tree("<h3>From the owner</h3>"));
+  expect(fieldValue("Markdown").trim()).toBe("### From the owner");
+  expect(ref.current!.getHTML()).toBe("<h3>From the owner</h3>");
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("<h2>New</h2>");
+});
+
+test("setMarkdown, setJSON, and clear rewrite Markdown source and discard an older draft", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const initial = "<h2>Restored</h2>";
+  const { handle } = renderEditor({ sourceFormat: "markdown", defaultValue: initial, onChange });
+  const envelope = handle.getJSON();
+  await user.click(sourceButton("Markdown")!);
+
+  typeSource("## Discard this", "Markdown");
+  act(() => handle.setMarkdown("### From handle"));
+  expect(fieldValue("Markdown").trim()).toBe("### From handle");
+  typeSource("## Discard this too", "Markdown");
+  act(() => expect(handle.setJSON(envelope)).toBe(true));
+  expect(fieldValue("Markdown").trim()).toBe("## Restored");
+  typeSource("## Discard again", "Markdown");
+  act(() => handle.clear());
+  expect(fieldValue("Markdown")).toBe("");
+  expect(handle.getHTML()).toBe("");
+  await user.click(sourceButton("Markdown")!);
+  expect(onChange.mock.calls).toEqual([["<h3>From handle</h3>"], [initial], [""]]);
+});
+
+test("Markdown source stays open when disabled and applies pending text when switched to read-only", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const ref = createRef<RichTextEditorHandle>();
+  const props = { ref, "aria-label": "Body", sourceFormat: "markdown" as const, onChange };
+  const { rerender } = render(<RichTextEditor {...props} />);
+  await user.click(sourceButton("Markdown")!);
+  typeSource("## Pending", "Markdown");
+
+  rerender(<RichTextEditor {...props} disabled />);
+  expect(
+    screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Markdown source" }).disabled
+  ).toBe(true);
+  expect(sourceButton("Markdown")!.getAttribute("aria-pressed")).toBe("true");
+  expect(sourceButton("Markdown")!.disabled).toBe(true);
+  rerender(<RichTextEditor {...props} readOnly />);
+  expect(screen.queryByRole("textbox", { name: "Markdown source" })).toBeNull();
+  expect(sourceButton("Markdown")).toBeNull();
+  expect(ref.current!.getHTML()).toBe("<h2>Pending</h2>");
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("<h2>Pending</h2>");
+});
 
 test("a new value from the owner replaces the field text, its own echo does not", async () => {
   const user = userEvent.setup();
@@ -674,6 +889,41 @@ test("requestSubmit with the focus in the HTML field blocks a field the author e
   expect(submitted).toHaveLength(1);
   expect(submitted[0]?.get("body")).toBe("<hr>");
 });
+
+test.each([
+  ["HTML", "html", "<p>Pending</p>"],
+  ["Markdown", "markdown", "**Pending**"],
+] as const)(
+  "%s source validity follows programmatic replacements over a pending draft",
+  async (label, sourceFormat, draft) => {
+    const user = userEvent.setup();
+    const ref = createRef<RichTextEditorHandle>();
+    const tree = (value: string) => (
+      <form>
+        <RichTextEditor
+          ref={ref}
+          aria-label="Body"
+          value={value}
+          required
+          sourceFormat={sourceFormat}
+        />
+      </form>
+    );
+    const { rerender, container } = render(tree("<p>Initial</p>"));
+    const form = container.querySelector("form")!;
+    await user.click(sourceButton(label)!);
+
+    typeSource("", label);
+    expect(form.checkValidity()).toBe(false);
+    rerender(tree("<p>Replacement</p>"));
+    expect(form.checkValidity()).toBe(true);
+
+    typeSource(draft, label);
+    act(() => ref.current!.clear());
+    expect(form.checkValidity()).toBe(false);
+    expect(ref.current!.getHTML()).toBe("");
+  }
+);
 
 test("Alt+F10 in the HTML field moves the focus to the HTML button, the toolbar's first live action", async () => {
   const user = userEvent.setup();

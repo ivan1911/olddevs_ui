@@ -7,10 +7,9 @@
  * grammar is caught by the type: `lowlight.ts` keeps a `Record` keyed by `grammar`.
  *
  * `id` is what goes into the Document (`class="language-<id>"`) and into Markdown
- * (```` ```<id> ````). `grammar` is the highlight.js grammar name when it differs from `id` (HTML
- * is highlighted by the `xml` grammar). `aliases` are the short and foreign names that come from
- * Markdown, paste and saved HTML, and they are mapped to `id` on load: `py` does not stay in the
- * Document.
+ * (```` ```<id> ````). `grammar` identifies the highlight.js grammar, such as `xml` for HTML
+ * or `ini` for TOML. `aliases` map other names from Markdown, paste and saved HTML to the
+ * canonical `id` on load. The Document keeps `python` when the input uses `py`.
  *
  * LANGUAGE NAMES ARE DATA, NOT CATALOG STRINGS. "Python" and "YAML" are not translated; only
  * "Plain text", a Block without a language, goes through the message catalog.
@@ -19,8 +18,8 @@
  */
 export const CODE_LANGUAGES = [
   { id: "python", label: "Python", grammar: "python", aliases: ["py"] },
-  { id: "typescript", label: "TypeScript", grammar: "typescript", aliases: ["ts"] },
-  { id: "javascript", label: "JavaScript", grammar: "javascript", aliases: ["js"] },
+  { id: "typescript", label: "TypeScript", grammar: "typescript", aliases: ["ts", "tsx"] },
+  { id: "javascript", label: "JavaScript", grammar: "javascript", aliases: ["js", "jsx"] },
   { id: "go", label: "Go", grammar: "go", aliases: ["golang"] },
   { id: "html", label: "HTML", grammar: "xml", aliases: ["htm"] },
   // JSON sits next to YAML: both are about data. The aliases are left out on purpose:
@@ -29,6 +28,12 @@ export const CODE_LANGUAGES = [
   { id: "json", label: "JSON", grammar: "json", aliases: [] },
   { id: "yaml", label: "YAML", grammar: "yaml", aliases: ["yml"] },
   { id: "markdown", label: "Markdown", grammar: "markdown", aliases: ["md"] },
+  { id: "bash", label: "Bash", grammar: "bash", aliases: ["sh", "shell", "zsh", "shellscript"] },
+  { id: "sql", label: "SQL", grammar: "sql", aliases: [] },
+  { id: "dockerfile", label: "Dockerfile", grammar: "dockerfile", aliases: ["docker"] },
+  { id: "toml", label: "TOML / INI", grammar: "ini", aliases: ["ini"] },
+  { id: "diff", label: "Diff", grammar: "diff", aliases: ["patch"] },
+  { id: "css", label: "CSS", grammar: "css", aliases: [] },
 ] as const;
 
 export type CodeLanguage = (typeof CODE_LANGUAGES)[number];

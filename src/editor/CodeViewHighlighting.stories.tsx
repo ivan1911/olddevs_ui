@@ -66,6 +66,12 @@ const SAMPLES = [
     "markdown",
     "# Billing\n\nRun **make test** before you push.\n\n- [Docs](https://example.com)",
   ],
+  ["health.sh", "bash", 'if [ -n "$STATUS" ]; then\n  echo ready\nfi'],
+  ["report.sql", "sql", "SELECT name FROM projects WHERE archived = false;"],
+  ["Dockerfile", "dockerfile", "FROM alpine\nRUN echo ready"],
+  ["settings.toml", "toml", '[project]\nname = "example"\nversion = "1.0.0"'],
+  ["settings.diff", "diff", "@@ -1 +1 @@\n-port = 3000\n+port = 8080"],
+  ["layout.css", "css", ".panel { display: grid; gap: 1rem; }"],
 ] as const;
 
 /**

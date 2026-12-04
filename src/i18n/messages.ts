@@ -1111,6 +1111,9 @@ export interface UiMessages {
      */
     source: string;
     sourceField: string;
+    /** The toggle and field labels for `sourceFormat="markdown"`, with English defaults. */
+    sourceMarkdown?: string;
+    sourceMarkdownField?: string;
     /**
      * Showing invisible characters (spaces, soft hyphens and paragraph ends). `invisibleCharacters`
      * is the name of the checkbox item in the "…" menu of the fixed Toolbar. Whether the characters

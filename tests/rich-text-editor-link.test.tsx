@@ -83,6 +83,80 @@ test("a pasted link keeps its own address when its text looks like an address (O
   );
 });
 
+test("pasting a relative anchor over a selection preserves its destination", () => {
+  const { editor, ref } = renderEditor({ allowRelativeLinks: true, defaultValue: "<p>before</p>" });
+  act(() => void editor.commands.setTextSelection({ from: 1, to: 7 }));
+  act(() =>
+    editor.view.pasteHTML(
+      '<p><a href="./docs.md">example.com</a></p>',
+      new Event("paste") as ClipboardEvent
+    )
+  );
+  expect(ref.current!.getHTML()).toBe(
+    '<p><a href="./docs.md" rel="noopener noreferrer">example.com</a></p>'
+  );
+});
+
+test("relative link policy stays consistent across renders until the editor is remounted", () => {
+  const ref = createRef<RichTextEditorHandle>();
+  const html = '<p><a href="./guide.md" rel="noopener noreferrer">Guide</a></p>';
+  const tree = (allowRelativeLinks: boolean, key: string) => (
+    <form>
+      <RichTextEditor
+        key={key}
+        ref={ref}
+        aria-label="Body"
+        name="body"
+        allowRelativeLinks={allowRelativeLinks}
+        defaultValue={html}
+      />
+    </form>
+  );
+  const { container, rerender } = render(tree(true, "initial"));
+  const form = container.querySelector("form")!;
+  expect(screen.getByRole("link", { name: "Guide" }).getAttribute("href")).toBe("./guide.md");
+
+  rerender(tree(false, "initial"));
+  expect(screen.getByRole("link", { name: "Guide" }).getAttribute("href")).toBe("./guide.md");
+  expect(new FormData(form).get("body")).toBe(html);
+  expect(ref.current!.getHTML()).toBe(html);
+  expect(ref.current!.getMarkdown().trim()).toBe("[Guide](./guide.md)");
+
+  rerender(tree(false, "remount"));
+  expect(screen.queryByRole("link", { name: "Guide" })).toBeNull();
+  expect(new FormData(form).get("body")).toBe("<p>Guide</p>");
+  expect(ref.current!.getHTML()).toBe("<p>Guide</p>");
+  expect(ref.current!.getMarkdown().trim()).toBe("Guide");
+});
+
+test.each([false, true])(
+  "typing or pasting URL suffixes does not erase their unsafe prefixes (%s)",
+  (allowRelativeLinks) => {
+    const { editor, ref } = renderEditor({ allowRelativeLinks });
+    const text = "//evil.com \\evil.com java%73cript%3Aevil.com ";
+    for (const char of text) act(() => void editor.commands.insertContent(char));
+    expect(ref.current!.getHTML()).not.toContain("<a ");
+
+    act(() => ref.current!.clear());
+    act(() => editor.view.pasteText(text, new Event("paste") as ClipboardEvent));
+    expect(ref.current!.getHTML()).not.toContain("<a ");
+  }
+);
+
+test.each([false, true])(
+  "setLink and toggleLink validate final destinations (%s)",
+  (allowRelativeLinks) => {
+    const { editor, ref } = renderEditor({ allowRelativeLinks, defaultValue: "<p>text</p>" });
+    act(() => void editor.commands.setTextSelection({ from: 1, to: 5 }));
+    act(() => {
+      expect(editor.commands.setLink({ href: "./doc.md" })).toBe(allowRelativeLinks);
+      expect(editor.commands.toggleLink({ href: "//evil.example" })).toBe(false);
+      expect(editor.commands.setLink({ href: "https://example.test/%5Cfoo" })).toBe(false);
+    });
+    expect(ref.current!.getHTML().includes('href="./doc.md"')).toBe(allowRelativeLinks);
+  }
+);
+
 test("a Markdown link with a foreign address keeps only its text", () => {
   const { ref, editor } = renderEditor();
 
@@ -218,6 +292,25 @@ test("Escape in the address field cancels and returns to the text", async () => 
   expect(editor.state.selection.from).toBe(10);
   expect(editor.state.selection.to).toBe(14);
 });
+
+test.each(["./file.md", "../GLOSSARY.md", "/docs/spec.md", "#section", "README.md"])(
+  "the opt-in address field preserves %s",
+  async (href) => {
+    const user = userEvent.setup();
+    const { editor, ref } = renderEditor({
+      allowRelativeLinks: true,
+      defaultValue: "<p>Read the docs</p>",
+    });
+    act(() => void editor.commands.setTextSelection({ from: 10, to: 14 }));
+
+    pressModK(editor);
+    await user.type(await screen.findByRole("textbox", { name: "Address" }), `${href}{Enter}`);
+
+    expect(ref.current!.getHTML()).toBe(
+      `<p>Read the <a href="${href}" rel="noopener noreferrer">docs</a></p>`
+    );
+  }
+);
 
 /*
   The button, the shortcut, the reference row and the link Mark come from one Tool

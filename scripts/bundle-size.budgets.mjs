@@ -459,11 +459,16 @@ export const BUDGETS = {
     // shapes, `span[lang]` by the BCP 47 pattern, `time[datetime]` with the calendar check, the
     // `colgroup` share list, `figure[data-align]` and the wider image presets. Raised to 6.6 kB,
     // headroom about 3%, ADR-0030.
-    editorSchema: 6758,
+    // OLDSUI-340: 7.0 kB includes the shared URL guard and opt-in relative-link sanitizer
+    // policy. Keep the React/Tiptap-free scenario unchanged; allow about 5% headroom.
+    editorSchema: 7578,
     // The highlighting entry (OLDSUI-50): the first measurement 21.3 kB: the helper, lowlight, the highlight.js core and six grammars. Headroom 15%, ADR-0030.
-    editorHighlight: 25100,
+    // OLDSUI-339: 32.0 kB with all fourteen grammars, including Bash, SQL, Dockerfile,
+    // TOML/INI, Diff and CSS. Grouped imports reduce gzip without omitting any grammar.
+    // Both synchronous helpers keep the full engine in the measurement; headroom about 5%.
+    editorHighlight: 34406,
     // Highlighting for `CodeView` (OLDSUI-58): the first measurement 22.4 kB: the node helper, lowlight, the highlight.js core, seven grammars and the theme string. Headroom 15%, ADR-0030.
-    editorHighlightNodes: 25800,
+    editorHighlightNodes: 34406,
   },
 
   /**

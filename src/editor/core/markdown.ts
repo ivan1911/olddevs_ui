@@ -6,9 +6,10 @@ import { Marked, type marked } from "marked";
 import { Fragment, Slice, type ResolvedPos, type Schema } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
+import { safeUrl } from "../../lib/safe-url.js";
 import { inContainerFreeNode } from "./containers.js";
 import { COLUMN_NODE, LAYOUT_NODE } from "../features/layout/layout.js";
-import { replaceDocument } from "./maxLength.js";
+import { documentReplacement, replaceDocument } from "./maxLength.js";
 import { WRAPPER_NODE } from "../features/wrapper/wrapper.js";
 import { WRAPPER_TONE_ALERTS } from "../features/wrapper/wrapperTones.js";
 import { VIDEO_BLOCK } from "../features/video/videoSrc.js";
@@ -139,6 +140,11 @@ export function replaceWithMarkdown(editor: Editor, markdown: string): void {
   replaceDocument(editor, markdownToFragment(editor, markdown));
 }
 
+/** Read the Document a Markdown replacement would produce, without applying the edit. */
+export function documentFromMarkdown(editor: Editor, markdown: string) {
+  return documentReplacement(editor, markdownToFragment(editor, markdown)).doc;
+}
+
 /*
   Signs of Markdown in plain text from the clipboard. A line of text with no sign stays plain text:
   pasting "2 * 3 * 4" or "foo_bar_baz" must not suddenly change the markup, so italics are looked
@@ -150,12 +156,11 @@ const BLOCK_SIGNS: readonly RegExp[] = [
   /^ {0,3}>[ \t]?\S/m, // quote
   /^ {0,3}(?:`{3,}|~{3,})/m, // code block
   /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*\|[ \t:|-]*$/m, // table delimiter row
-  // Reference link definition `[1]: https://…`. Only with an address that the link policy will
-  // accept: "[Note]: call me" is plain text.
-  /^ {0,3}\[[^\]\n]+\]:[ \t]*<?(?:https?|mailto):[^\s>]+>?(?:[ \t]+["'(].*)?$/im,
   // Footnote definition `[^1]: text` (GFM, ADR-0076).
   /^ {0,3}\[\^[^\]\s]+\]:[ \t]*\S/m,
 ];
+const REFERENCE_LINK_DEF =
+  /^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\r?\n[ \t]*)?(?:<([^>\s]+)>|([^<>\s]+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
 const INLINE_SIGNS: readonly RegExp[] = [
   /(\*\*|__)(?=\S)[^\n]*?\S\1/, // bold
   /~~(?=\S)[^\n]*?\S~~/, // strikethrough
@@ -170,8 +175,12 @@ const INLINE_SIGNS: readonly RegExp[] = [
 ];
 
 /** Whether plain text from the clipboard looks like Markdown. */
-export function looksLikeMarkdown(text: string): boolean {
-  return [...BLOCK_SIGNS, ...INLINE_SIGNS].some((sign) => sign.test(text));
+export function looksLikeMarkdown(text: string, allowRelativeLinks?: boolean): boolean {
+  if ([...BLOCK_SIGNS, ...INLINE_SIGNS].some((sign) => sign.test(text))) return true;
+  for (const [, bracketed, unbracketed] of text.matchAll(REFERENCE_LINK_DEF)) {
+    if (safeUrl(bracketed ?? unbracketed ?? "", allowRelativeLinks)) return true;
+  }
+  return false;
 }
 
 /*
@@ -261,11 +270,12 @@ function isHighlightedSource(html: string, text: string): boolean {
  * path, and the paste then goes the same ordinary way. The clipboard data itself is not in it. It
  * is remembered by the `paste` event, which reaches the plugin before the parse does.
  */
-export const MarkdownPaste = Extension.create({
+export const MarkdownPaste = Extension.create<{ allowRelativeLinks?: () => boolean }>({
   name: "markdownPaste",
 
   addProseMirrorPlugins() {
-    const { editor } = this;
+    const { editor, options } = this;
+    const isMarkdown = (text: string) => looksLikeMarkdown(text, options.allowRelativeLinks?.());
     // The clipboard of the current paste: from the `paste` event to the end of its parse.
     let clipboard: { text: string; html: string } | null = null;
     return [
@@ -275,7 +285,7 @@ export const MarkdownPaste = Extension.create({
           // ProseMirror's types promise a Slice, but it treats `null` as "not mine" and hands the
           // text to the standard parse. The whole plain-text path rests on this.
           clipboardTextParser: ((text: string, $context: ResolvedPos, plain: boolean) => {
-            if (plain || $context.parent.type.spec.code || !looksLikeMarkdown(text)) return null;
+            if (plain || $context.parent.type.spec.code || !isMarkdown(text)) return null;
             const fragment = markdownToFragment(editor, text, !inContainerFreeNode($context));
             if (fragment.childCount === 0) return null;
             // A single line of text is not a block but a continuation of a paragraph. Pasting
@@ -302,7 +312,7 @@ export const MarkdownPaste = Extension.create({
           transformPasted: (slice, view, plain) => {
             const pasted = clipboard;
             clipboard = null;
-            if (plain || !pasted?.html || !looksLikeMarkdown(pasted.text)) return slice;
+            if (plain || !pasted?.html || !isMarkdown(pasted.text)) return slice;
             if (!isHighlightedSource(pasted.html, pasted.text)) return slice;
             const fragment = markdownToFragment(
               editor,

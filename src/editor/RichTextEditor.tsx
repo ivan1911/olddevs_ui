@@ -25,6 +25,7 @@ import {
   type ReactNode,
 } from "react";
 import { useDescribedBy, useFieldInvalid, useFieldLabelId } from "../hooks/useFieldDescription.js";
+import { DEFAULT_MESSAGES } from "../i18n/defaults.js";
 import { useMessages, useUiLocale } from "../i18n/useMessages.js";
 import { cn } from "../lib/cn.js";
 import { FIELD_SHELL_CLASS } from "../lib/field.js";
@@ -64,7 +65,7 @@ import type { TextCardControl } from "./ui/TextCard.js";
 import { SelectionPopover } from "./ui/ToolButtonView.js";
 import { tableChunk } from "./features/table/tableTool.js";
 import { stickyOffset } from "./features/toc/stickyOffset.js";
-import { replaceWithMarkdown } from "./core/markdown.js";
+import { documentFromMarkdown, replaceWithMarkdown } from "./core/markdown.js";
 import {
   documentFromJSON,
   documentToJSON,
@@ -143,6 +144,11 @@ export interface RichTextEditorProps {
    */
   value?: string;
   /**
+   * Allows relative link paths and fragments in the Document. Defaults to `false`.
+   * Changing the link policy requires remounting the Editor.
+   */
+  allowRelativeLinks?: boolean;
+  /**
    * The initial Document of an uncontrolled field: an HTML string or a JSON envelope
    * (`getJSON()`). The envelope passes through the Schema, as `setJSON()` does.
    * A rejected envelope yields an empty Document and an error in the development console.
@@ -153,7 +159,7 @@ export interface RichTextEditorProps {
   defaultValue?: string | RichTextDocument;
   /**
    * Called with the new HTML, at most once per `changeDelay` ms and also immediately on `blur`,
-   * before the form is submitted, and when an edit made in the HTML field is applied. Replacing the
+   * before the form is submitted, and when an edit made in the Source field is applied. Replacing the
    * Document with a new `value` does not call it.
    */
   onChange?: (html: string) => void;
@@ -167,7 +173,7 @@ export interface RichTextEditorProps {
   onReady?: () => void;
   /**
    * Called when focus enters the field. The field includes the Document, the Toolbar, the kit's
-   * popovers and the HTML field, so moving focus between them does not lose field focus and
+   * popovers and the Source field, so moving focus between them does not lose field focus and
    * `onFocus` does not fire again. Takes no arguments; the DOM event is not forwarded.
    */
   onFocus?: () => void;
@@ -232,6 +238,11 @@ export interface RichTextEditorProps {
    * `Alt+F10` from the Document moves focus to the Toolbar or the Bubble menu.
    */
   toolbar?: "fixed" | "floating" | "bubble" | "none";
+  /**
+   * Format used in the Source field when the `source` Tool is enabled. Defaults to `"html"`.
+   * Changing the format requires remounting the Editor. Both formats use HTML for the value and form.
+   */
+  sourceFormat?: "html" | "markdown";
   /**
    * The Bubble menu on top of the fixed Toolbar. Defaults to `true`: with `toolbar="fixed"`, the
    * same Bubble menu as in `"bubble"` mode appears above a non-empty selection. The owner decided
@@ -322,7 +333,7 @@ export interface RichTextEditorProps {
 export interface RichTextEditorHandle extends RichTextEditorHandleMethods {
   /**
    * Current HTML, right now, without waiting for `changeDelay`. An empty Document is `""`. In
-   * Source mode, it first applies the edit made in the HTML field (through the Schema) and calls
+   * Source mode, it first applies the edit made in the Source field (through the Schema) and calls
    * `onChange` if the Document changed.
    */
   getHTML(): string;
@@ -332,8 +343,8 @@ export interface RichTextEditorHandle extends RichTextEditorHandleMethods {
    * The Document as Markdown, right now, without waiting for `changeDelay`. An empty Document,
    * and a call before mount (the engine does not exist during server rendering), return `""`.
    *
-   * Color, alignment, underline and image size have no Markdown equivalent, so they are lost
-   * on export. In Source mode, this behaves like `getHTML()`: the HTML field's edit is applied first.
+   * Color, alignment and image size have no Markdown equivalent, so they are lost
+   * on export. In Source mode, this behaves like `getHTML()`: the Source field's edit is applied first.
    */
   getMarkdown(): string;
   /**
@@ -345,7 +356,7 @@ export interface RichTextEditorHandle extends RichTextEditorHandleMethods {
   /**
    * The Document as a JSON envelope, right now, without waiting for `changeDelay`. Unlike Markdown,
    * nothing is lost. Before mount and during server rendering it returns `null`. In Source mode,
-   * this behaves like `getHTML()`: the HTML field's edit is applied first.
+   * this behaves like `getHTML()`: the Source field's edit is applied first.
    */
   getJSON(): RichTextDocument | null;
   /**
@@ -385,6 +396,10 @@ const cssLength = (value: number | string) => (typeof value === "number" ? `${va
 
 function serialize(editor: Editor): string {
   return isDocumentEmpty(editor.state.doc) ? "" : editor.getHTML();
+}
+
+function serializeMarkdown(editor: Editor): string {
+  return isDocumentEmpty(editor.state.doc) ? "" : markdownOf(editor);
 }
 
 /*
@@ -500,6 +515,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
   function RichTextEditor(
     {
       value,
+      allowRelativeLinks: relativeLinksProp = false,
       defaultValue,
       onChange,
       onReady,
@@ -518,6 +534,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       "aria-describedby": ariaDescribedBy,
       "aria-invalid": ariaInvalid,
       toolbar = "fixed",
+      sourceFormat,
       selectionMenu = true,
       preset = "full",
       tools,
@@ -532,6 +549,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
   ) {
     const messages = useMessages();
     const locale = useUiLocale();
+    const [markdownSource] = useState(sourceFormat === "markdown");
+    // Keep the link policy fixed so existing marks and all serializers agree for this mount.
+    const [allowRelativeLinks] = useState(relativeLinksProp);
     /*
       The Tool set is frozen at mount: the Schema is built from it, and a live engine's Schema
       cannot be changed. The Toolbar reads the same frozen set, otherwise a new `tools` would show
@@ -707,7 +727,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     */
     const settlingRef = useRef(false);
     /*
-      HTML mode: `null` means visual mode. Otherwise it holds the HTML field's text and the
+      Source mode: `null` means visual mode. Otherwise it holds the Source field's text and the
       Document's height at entry. The field never gets shorter than that, so the page does not jump.
       The mode is Editor state, not a prop: the engine stays mounted and hidden, and edit history
       survives.
@@ -760,21 +780,21 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       It runs on every edit, not on the `onChange` timer: a submit can happen 50 ms after the first
       letter, and a late validity update would block a form that has text.
 
-      In HTML mode with an unapplied edit, the field's text decides emptiness, not the Document:
+      In Source mode with an unapplied edit, the field's text decides emptiness, not the Document:
       the browser checks constraints BEFORE the `submit` event, and the edit is applied by its
       capture handler. Otherwise `form.requestSubmit()` with focus in the field would block a form
       with text in the field as empty, and let a cleared field through. The text is parsed with
-      Tiptap's `createDocument` and the Schema, the same way as on apply, and emptiness is the same
-      kit rule as for the Document. Parsing happens only when the check is enabled: without
-      `required` it is not needed.
+      the same parser and Schema as on apply. Parsing happens only for a `required` field.
     */
     const validatableRef = useRef(false);
     const requiredMessageRef = useRef(messages.editor.required);
     requiredMessageRef.current = messages.editor.required;
+    const parseSource = (current: Editor, text: string) =>
+      markdownSource ? documentFromMarkdown(current, text) : createDocument(text, current.schema);
     const fieldEmpty = (current: Editor) => {
       const text = sourceTextRef.current;
       return text !== null && text !== sourceBaseRef.current
-        ? isDocumentEmpty(createDocument(text, current.schema))
+        ? isDocumentEmpty(parseSource(current, text))
         : isDocumentEmpty(current.state.doc);
     };
     const syncValidity = (current: Editor) => {
@@ -789,8 +809,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     }, changeDelay);
 
     /*
-      Applying the HTML mode: the field's text is parsed with the Schema, the same way as an incoming
-      `value`, and replaces the Document in one transaction. That is one history step, which
+      The field's text is parsed with the Schema and replaces the Document in one transaction.
+      HTML uses the parser for `value`. Markdown uses the parser for `setMarkdown()`. That is one history step, which
       `Ctrl/⌘+Z` in the Document undoes as a whole. It runs on leaving the mode, on the field's `blur`,
       on form submit, on `formdata`, on `getHTML()`, on `getMarkdown()`, and on switching to `readOnly`.
 
@@ -809,8 +829,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       if (!current || current.isDestroyed || text === null || text === sourceBaseRef.current) {
         return;
       }
+      const next = parseSource(current, text);
       sourceBaseRef.current = text;
-      const next = createDocument(text, current.schema);
       if (next.eq(current.state.doc)) return;
       current
         .chain()
@@ -830,7 +850,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     const applySourceRef = useRef(applySource);
     applySourceRef.current = applySource;
     /*
-      Unmounting applies the edit, as `blur` does. Escape in the HTML field inside a `Dialog` closes
+      Unmounting applies the edit, as `blur` does. Escape in the Source field inside a `Dialog` closes
       the dialog, and the Editor leaves the tree without a field `blur`, so the edit would vanish
       silently. The engine is still alive at this point: Tiptap's `useEditor` destroys it with a timer
       after its own cleanup, and effect cleanups run in one pass before that timer fires. The
@@ -838,9 +858,11 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     */
     useEffect(() => () => applySourceRef.current(), []);
 
-    /** The HTML field's text is the Document's formatted HTML as it is, on entry and on external replacement. */
+    /** Serialize the Document in the chosen format on entry and after external replacement. */
     const writeSource = (current: Editor) => {
-      const text = formatSourceHtml(serialize(current));
+      const text = markdownSource
+        ? serializeMarkdown(current)
+        : formatSourceHtml(serialize(current));
       sourceTextRef.current = text;
       sourceBaseRef.current = text;
       return text;
@@ -851,9 +873,12 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       over an unsaved edit, as in visual mode.
     */
     const rewriteSource = (current: Editor) => {
-      if (sourceTextRef.current === null) return;
-      const text = writeSource(current);
-      setSource((previous) => previous && { ...previous, text });
+      if (sourceTextRef.current !== null) {
+        const text = writeSource(current);
+        setSource((previous) => previous && { ...previous, text });
+      }
+      // Discard the old draft before checking whether the new Document fills the field.
+      syncValidity(current);
     };
     const openSource = () => {
       const current = editorRef.current;
@@ -871,7 +896,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       switchFocusRef.current = focusDocument ? "document" : null;
       setSource(null);
     };
-    /** Focus the field: the HTML field in Source mode, otherwise the Document. */
+    /** Focus the field: the Source field in Source mode, otherwise the Document. */
     const focusField = () => {
       if (sourceTextRef.current !== null) sourceFieldRef.current?.focus();
       else editorRef.current?.commands.focus();
@@ -884,7 +909,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       `open` command of the Tool. Selected text inside one Block becomes the query, as in code
       editors. A selection that spans Blocks does not: the query does not cross a Block boundary, so
       that text would never be found. An explicit `query` command takes precedence over the selection.
-      In HTML mode there is no Document on screen to search in, so `Mod+F` is left to the browser.
+      In Source mode there is no Document on screen to search in, so `Mod+F` is left to the browser.
     */
     const openSearch = (replace: boolean, query?: string): boolean => {
       const current = editorRef.current;
@@ -906,8 +931,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     /*
       Close the search panel: Escape, the "Close" button, or the search button pressed again.
       The caret stays on the current match and focus goes to the Document, so the author continues
-      from where they were searching. When entering HTML mode, there is no focus move: focus goes
-      to the HTML field.
+      from where they were searching. When entering Source mode, there is no focus move: focus goes
+      to the Source field.
     */
     const closeSearch = (focusDocument: boolean) => {
       const current = editorRef.current;
@@ -940,6 +965,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         ready &&
         createEditorExtensions({
           tools: enabledTools,
+          allowRelativeLinks: () => allowRelativeLinks,
           placeholder: () => placeholderRef.current,
           limit: () => limitRef.current,
           taskCheckbox: (text) => taskCheckboxRef.current({ text }),
@@ -972,7 +998,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             describeNotice: (event) => describeImageNotice(event, imageMessagesRef.current),
           },
         }),
-      [enabledTools, slashBridge, triggerBindings, ready, footnoteIdPrefix]
+      [enabledTools, slashBridge, triggerBindings, ready, footnoteIdPrefix, allowRelativeLinks]
     );
     /*
       An error while assembling a custom Tool set (ADR-0058, items 1.5, 2.4) is a field error: the
@@ -1104,7 +1130,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     const bubbleShown =
       toolbarMode === "bubble" || (toolbar === "fixed" && selectionMenu && !coarsePointer);
     /*
-      The HTML mode exists only with the fixed Toolbar. The floating Toolbar and the Bubble menu have
+      The Source mode exists only with the fixed Toolbar. The floating Toolbar and the Bubble menu have
       no button for it (they live above the selection in the Document). With `none` and in `readOnly`
       there is no Toolbar. If the button disappears while the mode is open, the mode closes with an
       apply: there is no entry without an exit.
@@ -1203,9 +1229,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       if (textCardRef.current?.focus()) return true;
       if (readOnly) return false;
       /*
-        HTML mode (from the HTML field, `onKeyDown` below): there is no Document, and the other
+        Source mode (from the Source field, `onKeyDown` below): there is no Document, and the other
         Toolbar actions are `aria-disabled`. Focus goes to the first one that works, which is the
-        "HTML" button itself. Enter on it returns to visual mode, and the arrow keys move along the
+        Source toggle itself. Enter on it returns to visual mode, and the arrow keys move along the
         Toolbar as usual.
       */
       if (sourceTextRef.current !== null) {
@@ -1358,10 +1384,13 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
               initial,
               enabledTools,
               loaders.filter((_, index) => !loads[index]?.done),
-              { footnoteListName: () => footnotesRef.current }
+              {
+                allowRelativeLinks: () => allowRelativeLinks,
+                footnoteListName: () => footnotesRef.current,
+              }
             )
           : "",
-      [mounted, !editor, initial, enabledTools, settledLoads]
+      [mounted, !editor, initial, enabledTools, settledLoads, allowRelativeLinks]
     );
 
     /*
@@ -1421,7 +1450,6 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       knownRef.current = value;
       editor.chain().setMeta(EXTERNAL_CHANGE, true).setContent(value, { emitUpdate: false }).run();
       recount(editor);
-      syncValidity(editor);
       if (hiddenRef.current) hiddenRef.current.value = serialize(editor);
       rewriteSource(editor);
     }, [editor, value, throttle]);
@@ -1433,7 +1461,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
     }, [editor, editable]);
 
-    // The "HTML" button disappeared (`readOnly`, a `toolbar` change, or a touch screen switching to
+    // The Source toggle disappeared (`readOnly`, a `toolbar` change, or a touch screen switching to
     // the floating mode): the mode closes and applies the edit.
     useEffect(() => {
       if (!sourceAvailable && sourceTextRef.current !== null) closeSource(false);
@@ -1441,7 +1469,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
 
     /*
       Focus moves on a mode change after render: on entry the field does not exist yet, and on exit
-      the Document is still hidden. Entering focuses the HTML field with the caret at the start.
+      the Document is still hidden. Entering focuses the Source field with the caret at the start.
       Exiting by the button focuses the Document with the caret at the end, as `ref.focus()` does.
     */
     useEffect(() => {
@@ -1461,8 +1489,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       if (!form) return;
       // The capture listener on the form itself runs before the consumer's `onSubmit`:
       // React listens for bubbling at the app root.
-      // The HTML-mode edit is applied first, so the form does not lose it and does not
-      // receive unsanitized HTML.
+      // The Source draft is applied first so the form receives the latest Document as HTML.
       const flush = () => {
         applySourceRef.current();
         throttle.flush();
@@ -1528,7 +1555,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         },
         getMarkdown: () => {
           applySourceRef.current();
-          return editor && !isDocumentEmpty(editor.state.doc) ? markdownOf(editor) : "";
+          return editor ? serializeMarkdown(editor) : "";
         },
         setMarkdown: (markdown) => {
           if (!editor) return;
@@ -1538,8 +1565,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           replaceWithMarkdown(editor, markdown);
           throttle.cancel();
           recount(editor);
-          emit(serialize(editor));
           rewriteSource(editor);
+          emit(serialize(editor));
         },
         getJSON: () => {
           if (!editor) return null;
@@ -1551,8 +1578,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           if (!editor || !replaceWithJSON(editor, document)) return false;
           throttle.cancel();
           recount(editor);
-          emit(serialize(editor));
           rewriteSource(editor);
+          emit(serialize(editor));
           return true;
         },
         openSearch: (options) => {
@@ -1566,11 +1593,10 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           throttle.cancel();
           editor.chain().setMeta(EXTERNAL_CHANGE, true).clearContent(false).run();
           recount(editor);
-          syncValidity(editor);
+          rewriteSource(editor);
           // The consumer calls the clear, but the owner holds the value: without `onChange`, a
           // controlled field would restore the old text on the next render.
           emit("");
-          rewriteSource(editor);
         },
       };
     }, [editor, editable, throttle]);
@@ -1604,7 +1630,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     }, [editor]);
 
     /*
-      Field focus means the Document, the Toolbar, the kit's popovers and the HTML field together
+      Field focus means the Document, the Toolbar, the kit's popovers and the Source field together
       (`onFocus` and `onBlur` are about this). Document focus, which is the engine's `focus` and
       `blur`, is not the same: a click on the Toolbar removes it. The listener sits on the field's root
       through React: React focus events bubble through the component tree, including out of the portals
@@ -1740,6 +1766,10 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                   sourceAvailable
                     ? {
                         active: sourceOpen,
+                        label: markdownSource
+                          ? (messages.editor.sourceMarkdown ??
+                            DEFAULT_MESSAGES.editor.sourceMarkdown)
+                          : messages.editor.source,
                         onToggle: () => (sourceOpen ? closeSource(true) : openSource()),
                       }
                     : undefined
@@ -1785,7 +1815,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             )}
             style={areaStyle}
           >
-            {/* In HTML mode the Document is hidden but still mounted: the engine and history stay alive. */}
+            {/* In Source mode the Document is hidden but still mounted: the engine and history stay alive. */}
             {tocOn ? (
               /*
                 The Table of contents' left margin: the column exists only while the strip does.
@@ -1861,7 +1891,12 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                 <textarea
                   ref={sourceFieldRef}
                   value={source.text}
-                  aria-label={messages.editor.sourceField}
+                  aria-label={
+                    markdownSource
+                      ? (messages.editor.sourceMarkdownField ??
+                        DEFAULT_MESSAGES.editor.sourceMarkdownField)
+                      : messages.editor.sourceField
+                  }
                   aria-describedby={describedBy}
                   aria-invalid={invalid || undefined}
                   aria-required={required || undefined}
@@ -1882,7 +1917,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                   /*
                   `Alt+F10` lives in the engine's keymap, but focus here is in the `textarea`, outside
                   ProseMirror. The Toolbar does declare the shortcut (`aria-keyshortcuts`), so from the
-                  HTML field it must work the same way it does from the Document.
+                  Source field it must work the same way it does from the Document.
                 */
                   onKeyDown={(event) => {
                     if (

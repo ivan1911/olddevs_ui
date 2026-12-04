@@ -11,12 +11,12 @@ story: src/components/content/MarkdownView.stories.tsx
 
 ## Summary for AI
 
-`MarkdownView` presents complete or growing Markdown answers with the kit's typography, safe links and copyable code. Import it from `@olddevs/ui/markdown`; it is not exported from `@olddevs/ui`. It owns no transport, message history or AI runtime.
+`MarkdownView` presents Markdown documents and complete or growing answers with the kit's typography, safe links and copyable code. Import it from `@olddevs/ui/markdown`; it is not exported from `@olddevs/ui`. It owns no transport, message history or AI runtime.
 
 ## When to use
 
 - A consumer supplies an untrusted Markdown answer, either a full string or the latest accumulated streaming string.
-- Readers need paragraphs, lists, emphasis, links, quotes, GFM tables and code with copying.
+- Readers need headings, paragraphs, lists, emphasis, links, quotes, GFM tables and code with copying.
 
 This family was developed for a future consumer using an isolated chat prototype (ADR-0048/0085). The first real product may expose API needs that the prototype did not establish.
 
@@ -43,12 +43,24 @@ Your app replaces `content` with the full accumulated string, not just the next 
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `content: string`                        | Markdown text. The component parses the latest complete value on each render.                                                                                                                      |
 | `streaming?: boolean`                    | Whether the answer is still growing; defaults to false. Parsing and URL policy are identical in either state.                                                                                      |
+| `headingOffset?: 0 \| 1 \| 2`            | Adds to every Markdown heading level, up to `h6`. The default `0` preserves the source levels. The resulting level determines the kit typography.                                                  |
+| `images?: "text" \| "render"`            | `"text"` (default) shows a localized text fallback. `"render"` displays Markdown images with allowed URLs using lazy loading. Rejected URLs still show text.                                       |
 | `className?: string`                     | Classes for the outer typography container. It has no default background.                                                                                                                          |
 | `renderCode?(code, language): ReactNode` | Optional trusted highlighting nodes inside the kit-owned CodeView. `code` is the semantic plain string; `language` is the fence label or undefined. Return null/undefined/false to use plain code. |
 
 There is no parser, plugin, components or URL-transform override. This keeps the HTML/URL boundary owned by the component. `renderCode` is trusted application code, not a sandbox: do not execute the answer or render its raw text using `dangerouslySetInnerHTML`.
 
 The package brings `react-markdown` and `remark-gfm` itself; the consumer installs no Markdown engine separately. The separate entry keeps the parser out of an ordinary `Button` bundle. It does not remove the dependency from the package download or promise zero module-resolution work in a bundler.
+
+## Embedded documents
+
+Set `headingOffset={1}` when the page already has an `h1`. A source `# Title` becomes an `h2`, `## Section` becomes an `h3`, and deeper headings stop at `h6`. The Markdown keeps its inline formatting and uses the kit's heading scale in every theme.
+
+```tsx
+import { MarkdownView } from "@olddevs/ui/markdown";
+
+<MarkdownView content={documentMarkdown} headingOffset={1} images="render" />;
+```
 
 ## Incomplete Markdown
 
@@ -70,7 +82,9 @@ Raw HTML is ignored, with no raw-HTML plugin. Source tags are never inserted as 
 
 Links permit `http:`, `https:`, `mailto:`, relative paths and fragments. Protocol-relative URLs beginning with `//`, backslashes, control characters, malformed percent escapes and other schemes are rejected, including entity/percent-obfuscated forms. Validation checks a decoded value but preserves the allowed URL string for navigation. Rejected links show their label without a link. Relative links use the consumer page's base URL; the component does not validate the destination's trustworthiness or the truth of linked content. Links navigate in the current browsing context.
 
-Markdown images produce text such as `[Image: description]` or `[Image]`, using the message catalog. They create no image element or image request. Formulas remain literal text; a Mermaid fence is plain copyable code. No math, diagram or highlighting engine is required.
+By default, Markdown images produce localized text such as `[Image: description]` or `[Image]` and create no image requests. With `images="render"`, `http:`, `https:` and relative image URLs that pass the same URL checks produce lazy-loaded images constrained to the available width. Relative paths resolve against the page's base URL. `mailto:`, empty destinations and rejected URLs show the text fallback. Enable rendering when the source is trusted to make the image requests.
+
+Formulas remain literal text. A Mermaid fence is plain copyable code. No math, diagram or highlighting engine is required.
 
 ## Code, copying and optional highlighting
 
@@ -94,7 +108,8 @@ That helper is a separate opt-in import with its own engine installation require
 
 ## Accessibility and keyboard
 
-- Paragraphs, lists, links, quotes and tables retain semantic elements. Table columns/rows follow the Markdown source.
+- Headings, paragraphs, lists, links, quotes and tables retain semantic elements. Table columns/rows follow the Markdown source.
+- Rendered images carry the source's alt text. Supply descriptive alt text for informative images and an empty alt only for decorative images.
 - Table overflow is a named focusable region. Tab reaches it and CodeView's horizontal scroll area; native scrolling lets keyboard users read wide content.
 - Copy is a visible named button available with keyboard and touch, not only on hover.
 - There is no token live region, automatic focus transfer or screen-reader announcement in MarkdownView. A chat recipe provides a separate polite status for lifecycle events.
@@ -150,4 +165,4 @@ See [Text chat recipe](../../recipes/chat.md) for consumer-owned history and lif
 - Entry contract tests: `tests/markdown-entry.test.ts`
 - Consumer import isolation: `scripts/check-markdown.mjs`, run by `npm run check:markdown` and the release gate in the source repository
 - Browser checks: `tests-visual/markdown.spec.ts`
-- Storybook: `Content/MarkdownView` (`src/components/content/MarkdownView.stories.tsx`): SupportedContent, StreamingFragments, UnsupportedContent, CustomHighlight, InChat and WideContent.
+- Storybook: `Content/MarkdownView` (`src/components/content/MarkdownView.stories.tsx`): SupportedContent, Document, StreamingFragments, UnsupportedContent, CustomHighlight, InChat and WideContent.

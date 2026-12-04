@@ -51,6 +51,29 @@ type Story = StoryObj<typeof meta>;
 
 export const SupportedContent: Story = {};
 
+export const Document: Story = {
+  args: {
+    images: "render",
+    content: `# Field guide
+
+Use the map to plan your route.
+
+## Route overview
+
+### The valley
+
+#### Trail markers
+
+##### Map legend
+
+###### Seasonal notes
+
+![Sunrise over a layered landscape](./editor-sample-landscape.svg)
+
+![An unavailable map](//image.example/map.png)`,
+  },
+};
+
 export const StreamingFragments: Story = {
   render: function StreamingExample() {
     const [frame, setFrame] = useState(0);

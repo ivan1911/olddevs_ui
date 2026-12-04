@@ -1,9 +1,51 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function openStory(page: Page, name: string) {
-  await page.goto(`/iframe.html?id=content-markdownview--${name}&globals=theme:dark;accent:blue`);
+async function openStory(page: Page, name: string, theme = "dark") {
+  await page.goto(
+    `/iframe.html?id=content-markdownview--${name}&globals=theme:${theme};accent:blue`
+  );
   await page.locator("body.sb-show-main").waitFor({ state: "attached" });
 }
+
+for (const theme of ["dark", "light", "dim"]) {
+  test(`Markdown distinguishes all six heading levels in the ${theme} theme`, async ({ page }) => {
+    await openStory(page, "document", theme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const headings = page.getByRole("heading");
+    await expect(headings).toHaveCount(6);
+    const typography = await headings.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { fontSize, fontWeight, lineHeight, marginTop, marginBottom } =
+          getComputedStyle(element);
+        return { fontSize, fontWeight, lineHeight, marginTop, marginBottom };
+      })
+    );
+
+    expect(
+      new Set(typography.map(({ fontSize, fontWeight }) => `${fontSize}/${fontWeight}`)).size
+    ).toBe(6);
+    for (const style of typography.slice(1)) {
+      expect(parseFloat(style.lineHeight)).toBeGreaterThan(parseFloat(style.fontSize));
+      expect(parseFloat(style.marginTop)).toBeGreaterThan(0);
+      expect(parseFloat(style.marginBottom)).toBeGreaterThan(0);
+    }
+  });
+}
+
+test("opt-in Markdown images load lazily and fit a narrow reading viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openStory(page, "document");
+  const image = page.getByRole("img", { name: "Sunrise over a layered landscape" });
+  await expect(image).toHaveAttribute("loading", "lazy");
+  await image.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(image).toHaveCSS("max-width", "100%");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.locator("#storybook-root img")).toHaveCount(1);
+  await expect(page.getByText("[Image: An unavailable map]", { exact: true })).toBeVisible();
+});
 
 test("Markdown copy uses semantic code rather than highlight decoration", async ({
   page,

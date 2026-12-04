@@ -73,6 +73,77 @@ test("an empty document exports an empty string", () => {
   expect(handle.getMarkdown()).toBe("");
 });
 
+test("relative links and references survive Markdown round trips when enabled", () => {
+  const { handle } = renderEditor({ allowRelativeLinks: true });
+  const markdown =
+    "[ADR](./0001.md) [Glossary](../GLOSSARY.md) [Spec](/docs/spec.md) [Part](#part) " +
+    "[Readme][ref]\n\n[ref]: README.md";
+  act(() => handle.setMarkdown(markdown));
+  const html = handle.getHTML();
+  for (const href of ["./0001.md", "../GLOSSARY.md", "/docs/spec.md", "#part", "README.md"]) {
+    expect(html).toContain(`href="${href}"`);
+  }
+  const exported = handle.getMarkdown();
+  expect(exported).toContain("[Readme](README.md)");
+  act(() => handle.setMarkdown(exported));
+  expect(handle.getHTML()).toBe(html);
+});
+
+test.each(["./Draft).md", "./With%20spaces.md?tab=(one)"])(
+  "relative Markdown link %s preserves its destination on export and reimport",
+  (href) => {
+    const { handle } = renderEditor({ allowRelativeLinks: true });
+    act(() => handle.setMarkdown(`[Spec](<${href}>)`));
+    const expected = `<p><a href="${href}" rel="noopener noreferrer">Spec</a></p>`;
+    expect(handle.getHTML()).toBe(expected);
+
+    const exported = handle.getMarkdown();
+    act(() => handle.setMarkdown(exported));
+    expect(handle.getHTML()).toBe(expected);
+  }
+);
+
+test.each([false, true])(
+  "unsafe Markdown link destinations stay text with allowRelativeLinks=%s",
+  (allowRelativeLinks) => {
+    const { handle } = renderEditor({ allowRelativeLinks });
+    act(() =>
+      handle.setMarkdown(
+        "[host](//evil.example) [encoded](%252f%252fevil.example) " +
+          "[script](java%73cript%3Aevil) [entity](javascript&colon;evil) " +
+          "[tab](&#x09;/docs) [slash](./back\\slash) [malformed](./file%xx)"
+      )
+    );
+    expect(handle.getHTML()).toBe("<p>host encoded script entity tab slash malformed</p>");
+  }
+);
+
+test.each([
+  ["bash", "bash"],
+  ["sh", "bash"],
+  ["shell", "bash"],
+  ["Zsh", "bash"],
+  ["shellscript", "bash"],
+  ["sql", "sql"],
+  ["dockerfile", "dockerfile"],
+  ["docker", "dockerfile"],
+  ["toml", "toml"],
+  ["ini", "toml"],
+  ["diff", "diff"],
+  ["patch", "diff"],
+  ["css", "css"],
+  ["tsx", "typescript"],
+  ["jsx", "javascript"],
+  ["rust", ""],
+])("a %s fence survives a Markdown round trip with its canonical language", (input, canonical) => {
+  const { handle } = renderEditor();
+  const body = "first line\n  indented line";
+
+  act(() => handle.setMarkdown(`\`\`\`${input}\n${body}\n\`\`\``));
+
+  expect(handle.getMarkdown().trim()).toBe(`\`\`\`${canonical}\n${body}\n\`\`\``);
+});
+
 test("setMarkdown drops what the editor schema does not know and keeps the text", () => {
   const { handle } = renderEditor();
   const markdown = [
@@ -146,6 +217,20 @@ test("pasted Markdown text turns into blocks and marks", () => {
       "<blockquote><p>note</p></blockquote>"
   );
 });
+
+test.each([" ", "\n  "])(
+  "relative reference definitions trigger Markdown paste only with opt-in (%j)",
+  (separator) => {
+    const relative = renderEditor({ allowRelativeLinks: true });
+    const strict = renderEditor();
+    const text = `[Spec][ref]\n\n[ref]:${separator}</docs/spec.md> "Specification"`;
+    paste(relative.editor, { text });
+    paste(strict.editor, { text });
+    expect(relative.handle.getMarkdown()).toContain("[Spec](/docs/spec.md)");
+    expect(strict.handle.getHTML()).toContain("[Spec][ref]");
+    expect(strict.handle.getHTML()).not.toContain("href=");
+  }
+);
 
 test("plain text without Markdown signs still pastes as plain paragraphs", () => {
   const { editor } = renderEditor();
