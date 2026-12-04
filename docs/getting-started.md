@@ -121,7 +121,7 @@ not needed.
 
 The package ships its source, and unused code is dropped by tree shaking: only what the
 consumer imported ends up in its bundle. Measured with `npm run size` on 2026-12-04
-for the unreleased Markdown document improvements; these are not published-release figures.
+for version 4.14.0.
 The figures are the contribution of **the package itself**;
 React and the kit's third-party libraries are treated as external, and the metric is gzip:
 
